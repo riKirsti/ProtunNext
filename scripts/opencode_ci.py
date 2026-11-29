@@ -7,7 +7,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 
-MANIFEST = Path(__file__).resolve().parents[1] / ".github/opencode/package.json"
+MANIFEST = Path(__file__).resolve().parents[1] / "tools/opencode/package.json"
 MODEL = json.loads(MANIFEST.read_text(encoding="utf-8"))["config"]["model"]
 
 
