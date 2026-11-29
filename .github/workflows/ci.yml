@@ -16,9 +16,9 @@ jobs:
         shell: bash
         run: |
           stat -f -c '%T %n' /tmp /dev/shm
-          for attempt in {1..4}; do
+          for attempt in {1..2}; do
             echo "Disk attempt $attempt"
-            TMPDIR=/tmp cargo test --locked --all-features --test api_connection -- --nocapture || true
+            DIAGNOSE_SLOW_CAPTURE_SYNC=1 TMPDIR=/tmp cargo test --locked --all-features --test api_connection -- --nocapture || true
             echo "tmpfs attempt $attempt"
             TMPDIR=/dev/shm cargo test --locked --all-features --test api_connection -- --nocapture
           done

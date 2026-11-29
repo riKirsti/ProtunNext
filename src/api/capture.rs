@@ -255,6 +255,9 @@ fn finish(capture: Capture<Output>) -> std::io::Result<()> {
     // Preserve durable completion for regular capture files.
     if output.file.metadata()?.is_file() {
         let sync_started = std::time::Instant::now();
+        if std::env::var_os("DIAGNOSE_SLOW_CAPTURE_SYNC").is_some() {
+            std::thread::sleep(Duration::from_millis(150));
+        }
         let sync_result = output.file.sync_all();
         eprintln!("capture fsync took {:?}: {:?}", sync_started.elapsed(), sync_result);
         sync_result?;
