@@ -254,7 +254,10 @@ fn finish(capture: Capture<Output>) -> std::io::Result<()> {
     // Pipes and sockets support flushing their writer, but cannot be fsynced.
     // Preserve durable completion for regular capture files.
     if output.file.metadata()?.is_file() {
-        output.file.sync_all()?;
+        let sync_started = std::time::Instant::now();
+        let sync_result = output.file.sync_all();
+        eprintln!("capture fsync took {:?}: {:?}", sync_started.elapsed(), sync_result);
+        sync_result?;
     }
     Ok(())
 }

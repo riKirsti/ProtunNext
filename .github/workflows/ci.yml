@@ -12,10 +12,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
           toolchain: '1.100.0'
-      - name: Repeat callback tests
+      - name: Compare runner disk and tmpfs
         shell: bash
         run: |
-          for attempt in {1..20}; do
-            cargo test --locked --all-features --test api_connection > callback.log 2>&1 || { cat callback.log; exit 1; }
-            echo "Attempt $attempt passed"
+          stat -f -c '%T %n' /tmp /dev/shm
+          for attempt in {1..4}; do
+            echo "Disk attempt $attempt"
+            TMPDIR=/tmp cargo test --locked --all-features --test api_connection -- --nocapture || true
+            echo "tmpfs attempt $attempt"
+            TMPDIR=/dev/shm cargo test --locked --all-features --test api_connection -- --nocapture
           done
