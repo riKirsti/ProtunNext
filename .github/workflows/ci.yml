@@ -47,6 +47,9 @@ jobs:
       - run: python scripts/verify-vendor.py
       - run: cargo fmt --package protun-next --check
       - run: cargo test --locked --all-targets --all-features
+        env:
+          # Keep the capture lifecycle deadline independent of hosted disk fsync latency.
+          PROTUNNEXT_CAPTURE_TEST_TMPDIR: ${{ runner.os == 'Linux' && '/dev/shm' || '' }}
       - name: Compile production API from a separate application
         run: python scripts/check-downstream.py
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings

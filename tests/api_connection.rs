@@ -14,6 +14,15 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+fn capture_test_dir() -> tempfile::TempDir {
+    match std::env::var_os("PROTUNNEXT_CAPTURE_TEST_TMPDIR").filter(|path| !path.is_empty()) {
+        Some(path) => tempfile::tempdir_in(path),
+        None => tempfile::tempdir(),
+    }
+    .expect("create capture test directory")
+}
+
+#[track_caller]
 fn wait_for<T>(receiver: &mpsc::Receiver<T>, predicate: impl Fn(&T) -> bool) -> T {
     let deadline = Instant::now() + Duration::from_secs(4);
     loop {
@@ -75,7 +84,7 @@ fn compatibility_supervisor_handshakes_without_tun_retains_peer_and_recovers_net
     let (events, event_rx) = mpsc::channel();
     let protected = Arc::new(AtomicUsize::new(0));
     let protected_count = protected.clone();
-    let directory = tempfile::tempdir().unwrap();
+    let directory = capture_test_dir();
     let path = directory.path().join("capture.pcap");
     let capture = PcapFileInfo {
         file: PcapFile::Path {
@@ -272,7 +281,7 @@ fn managed_capture_lifecycle_timing() {
         os::fd::{AsRawFd, FromRawFd, IntoRawFd},
     };
 
-    let directory = tempfile::tempdir().unwrap();
+    let directory = capture_test_dir();
     for scenario in ["disabled", "healthy", "blocked-initial", "blocked-record"] {
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
         socket
