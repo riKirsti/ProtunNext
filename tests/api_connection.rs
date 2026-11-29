@@ -14,6 +14,18 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+struct TestLogger;
+impl log::Log for TestLogger {
+    fn enabled(&self, _: &log::Metadata<'_>) -> bool { true }
+    fn log(&self, record: &log::Record<'_>) { eprintln!("{} {}: {}", record.level(), record.target(), record.args()); }
+    fn flush(&self) {}
+}
+fn enable_log() {
+    static LOGGER: TestLogger = TestLogger;
+    let _ = log::set_logger(&LOGGER);
+    log::set_max_level(log::LevelFilter::Debug);
+}
+#[track_caller]
 fn wait_for<T>(receiver: &mpsc::Receiver<T>, predicate: impl Fn(&T) -> bool) -> T {
     let deadline = Instant::now() + Duration::from_secs(4);
     loop {
@@ -53,6 +65,7 @@ fn echo_probe(packet: &mut [u8]) {
 }
 #[test]
 fn compatibility_supervisor_handshakes_without_tun_retains_peer_and_recovers_network() {
+    enable_log();
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
     socket
         .set_read_timeout(Some(Duration::from_millis(40)))
@@ -266,6 +279,7 @@ fn reference_peer(
 #[cfg(target_os = "linux")]
 #[test]
 fn managed_capture_lifecycle_timing() {
+    enable_log();
     use std::{
         fs::File,
         io::Write,
