@@ -61,6 +61,16 @@ impl From<IpAddress> for String {
         value.0.to_string()
     }
 }
+impl From<IpAddr> for IpAddress {
+    fn from(value: IpAddr) -> Self {
+        Self(value)
+    }
+}
+impl From<IpAddress> for IpAddr {
+    fn from(value: IpAddress) -> Self {
+        value.0
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
@@ -454,6 +464,42 @@ impl From<&LocalAgentSettings> for crate::control::AgentSettings {
             port_forwarding: s.port_forwarding,
             random_nat: s.random_nat,
             circumvention_routing: s.circumvention_routing,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn wrong_length_key_fails() {
+        // 44 is the length of a base64 encoded key, in case an app passes the
+        // text instead of the bytes.
+        for length in [0, 31, 33, 44] {
+            assert!(
+                WgClientPrivateKey::try_from(vec![1u8; length]).is_err(),
+                "private key of {length} bytes should fail"
+            );
+            assert!(
+                WgPeerPublicKey::try_from(vec![1u8; length]).is_err(),
+                "public key of {length} bytes should fail"
+            );
+        }
+    }
+    #[test]
+    fn server_ip_that_is_not_an_ip_fails() {
+        for text in [
+            "vpn.example.com",
+            "",
+            " 10.0.0.1",
+            "10.0.0.1:51820",
+            "10.0.0.256",
+            "[2001:db8::1]",
+        ] {
+            assert!(
+                IpAddress::try_from(text.to_string()).is_err(),
+                "{text:?} should fail"
+            );
         }
     }
 }

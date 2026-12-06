@@ -9,6 +9,7 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, UNIX_EPOCH},
 };
+use zeroize::Zeroize;
 
 #[derive(Clone)]
 pub struct Store(pub Arc<dyn PersistentCache>);
@@ -129,9 +130,30 @@ impl std::fmt::Debug for CookiesStore {
 impl muon::cookie_store::CookieStore for CookiesStore {
     fn set(
         &mut self,
-        _: cookie_store::Cookie,
+        cookie: cookie_store::Cookie,
         _: &url::Url,
     ) -> muon::cookie_store::CookieStoreSetResult {
+        let mut store = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut items = match store.take() {
+            Some(mut cookies) => std::mem::take(&mut cookies.items),
+            None => Vec::new(),
+        };
+        // A cookie the API sends again replaces the stored one (e.g. a rotated
+        // session cookie); names are case-insensitive. Clear the replaced value
+        // before dropping it so the old secret does not remain in freed memory.
+        items.retain_mut(|existing| {
+            if existing.name.eq_ignore_ascii_case(cookie.name()) {
+                existing.zeroize();
+                false
+            } else {
+                true
+            }
+        });
+        items.push(Cookie {
+            name: cookie.name().to_owned(),
+            value: cookie.value().to_owned(),
+        });
+        *store = Some(zeroize::Zeroizing::new(Cookies { items }));
         muon::cookie_store::CookieStoreSetResult::Pass
     }
     fn get<'a>(&'a self, _: &url::Url) -> Vec<cookie_store::RawCookie<'a>> {
@@ -268,5 +290,38 @@ mod tests {
         assert!(store.get_all_auth().is_empty());
         store.set_auth((), Auth::None);
         assert!(cache.get(CacheKey::ApiSession).is_none());
+    }
+    #[test]
+    fn a_cookie_the_api_sends_again_replaces_the_stored_one() {
+        use muon::cookie_store::CookieStore as _;
+        let url = url::Url::parse("https://vpn-api.proton.me/").unwrap();
+        let mut store = CookiesStore(Arc::new(Mutex::new(Some(zeroize::Zeroizing::new(
+            Cookies {
+                items: vec![
+                    Cookie {
+                        name: "Session-Id".into(),
+                        value: "old".into(),
+                    },
+                    Cookie {
+                        name: "Tag".into(),
+                        value: "kept".into(),
+                    },
+                ],
+            },
+        )))));
+        let rotated = cookie_store::Cookie::parse("Session-Id=new", &url).unwrap();
+        store.set(rotated, &url);
+        let cookies: Vec<_> = store
+            .get(&url)
+            .iter()
+            .map(|cookie| (cookie.name().to_owned(), cookie.value().to_owned()))
+            .collect();
+        assert_eq!(
+            cookies,
+            [
+                ("Tag".to_owned(), "kept".to_owned()),
+                ("Session-Id".to_owned(), "new".to_owned())
+            ]
+        );
     }
 }
