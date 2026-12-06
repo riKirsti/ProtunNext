@@ -1,0 +1,537 @@
+{
+  "from": "a498c38ae6ffb0e68e7190b2831ef985d73fa6da",
+  "to": "4bdad7ae99b4f9247e944744857d7192f4abeebf",
+  "files": [
+    {
+      "path": "Cargo.toml",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "src/api/cert_refresh.rs",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "src/api/connection.rs",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "src/api/connection_unix.rs",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "src/api/coordination.rs",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "src/api/events.rs",
+      "status": "not-applicable",
+      "reason": "Upstream adds a pvpnclient local-service variant to the public Event enum. ProtunNext has no local-service surface and the frozen v3.0.5 Event contract is exhaustively matched in tests/contracts/api.rs, so adding the variant requires an explicit compatibility review rather than this scoped port.",
+      "evidence": [
+        "src/api/types.rs",
+        "tests/contracts/api.rs"
+      ]
+    },
+    {
+      "path": "src/api/mod.rs",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "src/api/test_utils/muon_test_auth.rs",
+      "status": "not-applicable",
+      "reason": "Upstream only moves its test host clock, network and cookie jar into a shared muon OS module for the new certificate-refresh feature. Downstream test authentication already owns its Host and Jar types locally.",
+      "evidence": [
+        "src/api/test_utils/muon_test_auth.rs"
+      ]
+    },
+    {
+      "path": "src/api/test_utils/test_config_parser.rs",
+      "status": "not-applicable",
+      "reason": "Upstream adds coordination: None to its parsed connection config; ProtunNext's InitialConnectionConfig has no coordination field, so there is nothing to parse.",
+      "evidence": [
+        "src/api/test_utils/test_config_parser.rs"
+      ]
+    },
+    {
+      "path": "src/api/tests/coordinated_connection_tests.rs",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "src/api/tests/dummy_connection_tests.rs",
+      "status": "not-applicable",
+      "reason": "Upstream extends pvpnclient dummy-protocol tests for local services, coordination and capture. Downstream exercises its independent connection lifecycle and capture paths in tests/api_connection.rs and tests/capture_controls.rs.",
+      "evidence": [
+        "tests/api_connection.rs",
+        "tests/capture_controls.rs"
+      ]
+    },
+    {
+      "path": "src/api/tests/dummy_local_agent_tests.rs",
+      "status": "not-applicable",
+      "reason": "Upstream changes pvpnclient dummy local-agent scripts. Downstream agent state, jail handling and account flows are owned and tested by src/api/agent_state.rs and tests/account_api.rs.",
+      "evidence": [
+        "src/api/agent_state.rs",
+        "tests/account_api.rs"
+      ]
+    },
+    {
+      "path": "src/api/tests/dummy_protocol.rs",
+      "status": "not-applicable",
+      "reason": "The pvpnclient dummy protocol does not exist in ProtunNext; connection tests use the independent engine harness in tests/api_connection.rs.",
+      "evidence": [
+        "tests/api_connection.rs"
+      ]
+    },
+    {
+      "path": "src/api/tests/mod.rs",
+      "status": "not-applicable",
+      "reason": "Upstream only registers new pvpnclient test modules; downstream test modules live under tests/ rather than the api module.",
+      "evidence": [
+        "tests/api_connection.rs",
+        "tests/linux_tun.rs"
+      ]
+    },
+    {
+      "path": "src/api/tests/real_connection_tests.rs",
+      "status": "not-applicable",
+      "reason": "Upstream only adds coordination: None to a pvpnclient test config. Downstream real-connection coverage is tests/api_connection.rs and has no coordination field.",
+      "evidence": [
+        "tests/api_connection.rs"
+      ]
+    },
+    {
+      "path": "src/api/tests/test_helpers.rs",
+      "status": "not-applicable",
+      "reason": "Upstream adds pvpnclient local-service scripting and shared clock helpers. Downstream test helpers own the independent engine contract in tests/common/mod.rs and tests/api_connection.rs.",
+      "evidence": [
+        "tests/common/mod.rs",
+        "tests/api_connection.rs"
+      ]
+    },
+    {
+      "path": "src/api/tests/unix_connection_tests.rs",
+      "status": "not-applicable",
+      "reason": "Upstream adds pvpnclient local-service unix tests. Downstream unix/TUN coverage is tests/linux_tun.rs and the unix adapter contract differs.",
+      "evidence": [
+        "tests/linux_tun.rs",
+        "docs/development.md"
+      ]
+    },
+    {
+      "path": "src/api/type_conversions.rs",
+      "status": "ported",
+      "reason": "Added the upstream IpAddr <-> IpAddress conversions and the wrong-key-length/non-IP address tests to the downstream type module.",
+      "evidence": [
+        "src/api/types.rs"
+      ]
+    },
+    {
+      "path": "src/api/windows/connection_windows.rs",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "src/cert_refresh/mod.rs",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "src/cert_refresh/proton_api.rs",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "src/cert_refresh/refresh.rs",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "src/cert_refresh/schedule.rs",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "src/cert_refresh/tests.rs",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "src/connection/local_agent_handler.rs",
+      "status": "already-covered",
+      "reason": "The upstream refactor extracts the existing muon error mapping for certificate-refresh reuse. Downstream already maps muon/RCRL errors in src/api/account.rs and local-agent jails in src/api/agent_state.rs.",
+      "evidence": [
+        "src/api/account.rs",
+        "src/api/agent_state.rs"
+      ]
+    },
+    {
+      "path": "src/connection/mio/socket_factory_unix.rs",
+      "status": "not-applicable",
+      "reason": "The pvpnclient mio socket factory and first-write socket option do not exist. Downstream opens and protects unix sockets in src/network/unix.rs and src/transport.rs.",
+      "evidence": [
+        "src/network/unix.rs",
+        "src/transport.rs"
+      ]
+    },
+    {
+      "path": "src/connection/mio/streams.rs",
+      "status": "not-applicable",
+      "reason": "Upstream changes the pvpnclient MioStreams trait for first_write; downstream stream readiness is owned by src/network/stream.rs.",
+      "evidence": [
+        "src/network/stream.rs"
+      ]
+    },
+    {
+      "path": "src/connection/mio/tcp.rs",
+      "status": "not-applicable",
+      "reason": "Upstream's mio TCP stream first_write buffer belongs to pvpnclient; downstream TCP/TLS framing is owned by src/stream.rs and src/transport.rs.",
+      "evidence": [
+        "src/stream.rs",
+        "src/transport.rs"
+      ]
+    },
+    {
+      "path": "src/connection/pvpn_client.rs",
+      "status": "not-applicable",
+      "reason": "ProtunNext does not link pvpnclient; its connection and agent loops are implemented in src/connection.rs and src/agent.rs.",
+      "evidence": [
+        "src/connection.rs",
+        "src/agent.rs"
+      ]
+    },
+    {
+      "path": "src/connection/pvpn_connection.rs",
+      "status": "not-applicable",
+      "reason": "The pvpnclient event loop and its coordination hook do not exist. Downstream worker lifecycle is owned by src/connection.rs, while the coordination feature remains tracked by unresolved coordination rows.",
+      "evidence": [
+        "src/connection.rs"
+      ]
+    },
+    {
+      "path": "src/connection/streams.rs",
+      "status": "not-applicable",
+      "reason": "The pvpnclient Streams trait is absent; downstream framing streams are defined in src/stream.rs.",
+      "evidence": [
+        "src/stream.rs"
+      ]
+    },
+    {
+      "path": "src/connection/tests/local_agent_handler_tests.rs",
+      "status": "already-covered",
+      "reason": "Jail-to-wait-reason mapping and six-field local-agent statistics are already exercised by the agent_state tests.",
+      "evidence": [
+        "src/api/agent_state.rs"
+      ]
+    },
+    {
+      "path": "src/connection/tests/mod.rs",
+      "status": "not-applicable",
+      "reason": "Upstream registers pvpnclient-only test modules; downstream test modules are organized under tests/.",
+      "evidence": [
+        "tests/api_connection.rs"
+      ]
+    },
+    {
+      "path": "src/connection/tests/pcap_stream_tests.rs",
+      "status": "already-covered",
+      "reason": "Nested-path creation, append/overwrite, size limiting and file-descriptor capture are already covered by tests/capture_controls.rs.",
+      "evidence": [
+        "tests/capture_controls.rs"
+      ]
+    },
+    {
+      "path": "src/connection/tests/socket_protector_tests.rs",
+      "status": "not-applicable",
+      "reason": "Upstream only adapts calls to the pvpnclient open_new_tcp_stream signature. Downstream protects sockets in src/network/unix.rs, with host coverage in tests/linux_tun.rs.",
+      "evidence": [
+        "src/network/unix.rs",
+        "tests/linux_tun.rs"
+      ]
+    },
+    {
+      "path": "src/connection/tests/tcp_stream_tests.rs",
+      "status": "not-applicable",
+      "reason": "Upstream tests pvpnclient's MioStreams first_write and slow-server buffering. Downstream owns TCP/TLS buffering in src/transport.rs and src/stream.rs and has no pvpnclient open-stream API.",
+      "evidence": [
+        "src/transport.rs",
+        "src/stream.rs"
+      ]
+    },
+    {
+      "path": "src/connection/tests/tun_apple_tests.rs",
+      "status": "already-covered",
+      "reason": "AF_INET/AF_INET6 utun prefix encoding and non-IP rejection are covered by the tun_device tests.",
+      "evidence": [
+        "src/tun_device.rs"
+      ]
+    },
+    {
+      "path": "src/connection/tests/util_tests.rs",
+      "status": "not-applicable",
+      "reason": "Upstream asserts exit_label reaches the pvpnclient bouncing-labels API. Downstream exposes exit_label through the peer plan in src/api/supervisor/peers.rs and has no pvpnclient API.",
+      "evidence": [
+        "src/api/supervisor/peers.rs"
+      ]
+    },
+    {
+      "path": "src/connection/time.rs",
+      "status": "not-applicable",
+      "reason": "Upstream folds the pvpnclient realtime factory into a shared RealtimeClock. Downstream has no pvpnclient factory and uses the Clock in src/api/account_os.rs.",
+      "evidence": [
+        "src/api/account_os.rs"
+      ]
+    },
+    {
+      "path": "src/connection/windows/streams.rs",
+      "status": "not-applicable",
+      "reason": "Upstream changes the pvpnclient Windows stream factory for first_write; downstream Windows transport is src/windows/transport.rs.",
+      "evidence": [
+        "src/windows/transport.rs"
+      ]
+    },
+    {
+      "path": "src/connection/windows/tcp.rs",
+      "status": "not-applicable",
+      "reason": "The pvpnclient Windows TcpSocketStream does not exist; downstream Windows socket ownership is src/windows/transport.rs.",
+      "evidence": [
+        "src/windows/transport.rs"
+      ]
+    },
+    {
+      "path": "src/coordination/file.rs",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "src/coordination/guard.rs",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "src/coordination/mod.rs",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "src/coordination/tests.rs",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "src/example/sample.rs",
+      "status": "not-applicable",
+      "reason": "Downstream has no config-driven sample binary (examples/ only contains the erasure codegen fixture), and the upstream sample's certificate-refresh flow depends on the unresolved CertificateManager.",
+      "evidence": [
+        "docs/development.md"
+      ]
+    },
+    {
+      "path": "src/lib.rs",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "src/utils/hash.rs",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "src/utils/mod.rs",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "src/utils/muon_os.rs",
+      "status": "ported",
+      "reason": "Ported the cookie-store rotation semantics into CookiesStore so a re-sent cookie replaces the stored value. Downstream keeps its private in-tunnel OS instead of upstream's tokio host connector.",
+      "evidence": [
+        "src/api/account_material.rs"
+      ]
+    },
+    {
+      "path": "src/utils/time.rs",
+      "status": "unresolved",
+      "reason": "",
+      "evidence": []
+    },
+    {
+      "path": "vpn-core-android/gradle/libs.versions.toml",
+      "status": "not-applicable",
+      "reason": "Upstream's vpn-core-android Gradle module is not part of ProtunNext; downstream Android packaging is android/build.gradle.kts and does not use WorkManager.",
+      "evidence": [
+        "android/build.gradle.kts"
+      ]
+    },
+    {
+      "path": "vpn-core-android/sample-app/src/main/java/me/proton/vpn/core/sample_app/data/VpnConfig.kt",
+      "status": "not-applicable",
+      "reason": "The Proton sample app is not part of ProtunNext; downstream Android configuration is the adapter's Configuration.kt.",
+      "evidence": [
+        "android/src/main/java/io/github/rikirsti/protunnext/android/Configuration.kt"
+      ]
+    },
+    {
+      "path": "vpn-core-android/sample-app/src/main/java/me/proton/vpn/core/sample_app/di/AppModule.kt",
+      "status": "not-applicable",
+      "reason": "There is no Dagger sample app in ProtunNext; downstream core construction is ProtunNextCore.kt.",
+      "evidence": [
+        "android/src/main/java/io/github/rikirsti/protunnext/android/ProtunNextCore.kt"
+      ]
+    },
+    {
+      "path": "vpn-core-android/sample-app/src/main/java/me/proton/vpn/core/sample_app/ui/MainScreen.kt",
+      "status": "not-applicable",
+      "reason": "There is no sample Compose UI in ProtunNext; the downstream Android surface is ConnectionManager.kt.",
+      "evidence": [
+        "android/src/main/java/io/github/rikirsti/protunnext/android/ConnectionManager.kt"
+      ]
+    },
+    {
+      "path": "vpn-core-android/sample-app/src/main/java/me/proton/vpn/core/sample_app/ui/MainViewModel.kt",
+      "status": "not-applicable",
+      "reason": "There is no sample app view model in ProtunNext; the downstream Android surface is ConnectionManager.kt and its tests.",
+      "evidence": [
+        "android/src/main/java/io/github/rikirsti/protunnext/android/ConnectionManager.kt",
+        "android/src/test/java/io/github/rikirsti/protunnext/android/ConfigurationTest.kt"
+      ]
+    },
+    {
+      "path": "vpn-core-android/vpn-core/build.gradle.kts",
+      "status": "not-applicable",
+      "reason": "The upstream vpn-core Android library module is absent; downstream Android packaging is android/build.gradle.kts.",
+      "evidence": [
+        "android/build.gradle.kts"
+      ]
+    },
+    {
+      "path": "vpn-core-android/vpn-core/consumer-rules.pro",
+      "status": "not-applicable",
+      "reason": "Downstream keeps its own consumer-rules.pro for the android adapter; the upstream rule targets the absent vpn-core module.",
+      "evidence": [
+        "android/consumer-rules.pro"
+      ]
+    },
+    {
+      "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/ProtonVpnConnectionManagerImpl.kt",
+      "status": "not-applicable",
+      "reason": "Upstream adds a local-service decision call to the vpn-core connection manager. Downstream has no local-service surface; its Android manager is ConnectionManager.kt.",
+      "evidence": [
+        "android/src/main/java/io/github/rikirsti/protunnext/android/ConnectionManager.kt"
+      ]
+    },
+    {
+      "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/api/CertificateRefresh.kt",
+      "status": "not-applicable",
+      "reason": "The vpn-core-android module is not part of ProtunNext. The underlying out-of-connection certificate refresh remains tracked by the unresolved src/cert_refresh rows.",
+      "evidence": [
+        "android/src/main/java/io/github/rikirsti/protunnext/android/ProtunNextCore.kt"
+      ]
+    },
+    {
+      "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/api/Events.kt",
+      "status": "not-applicable",
+      "reason": "Upstream adds the local-service authorization event to its Kotlin API. Downstream has no local-service surface and its Android events follow the distinct adapter in ConnectionManager.kt.",
+      "evidence": [
+        "android/src/main/java/io/github/rikirsti/protunnext/android/ConnectionManager.kt"
+      ]
+    },
+    {
+      "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/api/ProtonVpnConnectionManager.kt",
+      "status": "not-applicable",
+      "reason": "Upstream adds a local-service decision method; downstream's Android connection contract has no local services.",
+      "evidence": [
+        "android/src/main/java/io/github/rikirsti/protunnext/android/ConnectionManager.kt"
+      ]
+    },
+    {
+      "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/api/ProtonVpnCore.kt",
+      "status": "not-applicable",
+      "reason": "The vpn-core-android core entry point is not part of ProtunNext; the downstream core surface is ProtunNextCore.kt, and certificate refresh remains tracked by unresolved Rust rows.",
+      "evidence": [
+        "android/src/main/java/io/github/rikirsti/protunnext/android/ProtunNextCore.kt"
+      ]
+    },
+    {
+      "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/internal/CertificateManagerImpl.kt",
+      "status": "not-applicable",
+      "reason": "The Kotlin certificate manager belongs to the absent vpn-core-android module; the Rust feature gap is tracked by unresolved src/cert_refresh rows.",
+      "evidence": [
+        "android/src/main/java/io/github/rikirsti/protunnext/android/ProtunNextCore.kt"
+      ]
+    },
+    {
+      "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/internal/CertificateRefreshScheduler.kt",
+      "status": "not-applicable",
+      "reason": "WorkManager scheduling belongs to the absent vpn-core-android module; the Rust feature gap is tracked by unresolved src/cert_refresh rows.",
+      "evidence": [
+        "android/build.gradle.kts"
+      ]
+    },
+    {
+      "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/internal/DependencyContainer.kt",
+      "status": "not-applicable",
+      "reason": "The vpn-core-android dependency container is not part of ProtunNext; downstream core wiring is ProtunNextCore.kt.",
+      "evidence": [
+        "android/src/main/java/io/github/rikirsti/protunnext/android/ProtunNextCore.kt"
+      ]
+    },
+    {
+      "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/internal/UniffiTypeConversions.kt",
+      "status": "not-applicable",
+      "reason": "Upstream adds conversions for its local-service and certificate-refresh types. Downstream's Android conversions target the distinct adapter API.",
+      "evidence": [
+        "android/src/main/java/io/github/rikirsti/protunnext/android/Configuration.kt"
+      ]
+    },
+    {
+      "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/service/ConnectionManager.kt",
+      "status": "not-applicable",
+      "reason": "Upstream wires coordination and local-service decisions into the vpn-core service manager. Downstream's Android manager is a separate adapter; coordination remains tracked by unresolved Rust rows.",
+      "evidence": [
+        "android/src/main/java/io/github/rikirsti/protunnext/android/ConnectionManager.kt"
+      ]
+    },
+    {
+      "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/service/ProTunVpnService.kt",
+      "status": "not-applicable",
+      "reason": "Upstream adds a local-service decision action and log-name hardening to the vpn-core service. Downstream's Android service is the separate adapter in ProtunVpnService.kt.",
+      "evidence": [
+        "android/src/main/java/io/github/rikirsti/protunnext/android/ProtunVpnService.kt"
+      ]
+    },
+    {
+      "path": "vpn-core-android/vpn-core/src/test/java/me/proton/vpn/core/internal/CertificateManagerImplTest.kt",
+      "status": "not-applicable",
+      "reason": "The Kotlin certificate-manager test belongs to the absent vpn-core-android module; the Rust feature gap is tracked by unresolved src/cert_refresh rows.",
+      "evidence": [
+        "android/src/test/java/io/github/rikirsti/protunnext/android/ConfigurationTest.kt"
+      ]
+    }
+  ]
+}
