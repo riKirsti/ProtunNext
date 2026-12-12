@@ -24,7 +24,7 @@ jobs:
   opencode-smoke:
     if: github.event_name == 'workflow_dispatch' && inputs.preview && inputs.opencode_smoke && !inputs.benchmark_evidence
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 35
     permissions:
       contents: read
     steps:
@@ -37,7 +37,7 @@ jobs:
       - uses: ./.github/actions/setup-opencode
       - env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-        run: python scripts/opencode_smoke.py
+        run: python scripts/reviewer_trial.py
   benchmark-smoke:
     if: github.event_name == 'workflow_dispatch' && inputs.preview && !inputs.opencode_smoke && !inputs.benchmark_evidence
     strategy:

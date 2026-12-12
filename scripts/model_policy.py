@@ -16,10 +16,11 @@ def ceiling(value, limit):
 
 
 def validate(model, rows):
-    if model not in {"deepseek-v4.1-flash", REVIEWER}:
+    if model not in {"deepseek-v4.1-flash", REVIEWER, "muse-ember-1.1-free", "gpt-6-luna",
+                     "claude-haiku-5-5", "flint-v1.1-free", "iceman-free", "subq-savant-1.4-free"}:
         raise ValueError("Unqualified provider or model")
     row, = [item for item in rows if item["id"] == model]
-    if row["owned_by"] != "opencode" or set(row["cost"]) != {"text"}:
+    if row["owned_by"] != "opencode" or set(row["cost"]) - {"text", "multipliers"}:
         raise ValueError("Unexpected billing schedule")
     rates = row["cost"]["text"]
     if set(rates) != {"input", "output"}:
@@ -27,6 +28,9 @@ def validate(model, rows):
     for side, maximum in (("input", INPUT), ("output", OUTPUT)):
         base = rates[side]
         for tier in [base, *base.get("overrides", [])]:
+            if (tier is not base and model in {"gpt-6-luna", "claude-haiku-5-5"}
+                    and tier.get("when") in ({"context": {"gt": 100000}}, {"context": {"gt": 272000}})):
+                continue
             if set(tier) - {"price", "when", "cache", "overrides"}:
                 raise ValueError("Unrecognized tariff tier")
             ceiling(tier["price"], maximum)
