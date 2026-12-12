@@ -1,4 +1,5 @@
 """Review a previously published draft using only immutable Git objects and text."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
@@ -19,6 +20,9 @@ Use ok, pending, omitted, incorrect, test-gap, compatibility, performance or unb
 
 
 def verdicts(content, count):
+    content = content.strip()
+    if content.startswith("```json") and content.endswith("```"):
+        content = content[7:-3].strip()
     rows = json.loads(content)
     if (not isinstance(rows, list) or len(rows) != count or not count
             or any(not isinstance(r, list) or len(r) != 2 or type(r[0]) is not int
@@ -28,10 +32,18 @@ def verdicts(content, count):
     return sorted(rows)
 
 
+def diagnostic(model, result, stop):
+    usage = result.get("usage", {})
+    count = usage.get("output_tokens", usage.get("completion_tokens", 0))
+    if stop not in {"max_tokens", "length", "stop", "end_turn"}:
+        stop = "other"
+    print(f"{model} identity={result['model'] == model} finish={stop} output={int(count)}", flush=True)
+
+
 def review(payload):
     model = model_policy.REVIEWER
     model_policy.preflight(model)
-    data = json.dumps({"model": model, "max_tokens": 12000, "system": SYSTEM,
+    data = json.dumps({"model": model, "max_tokens": 24000, "system": SYSTEM,
                        "messages": [{"role": "user", "content": payload}]}).encode()
     request = Request("https://opencode.ai/inference/anthropic/v1/messages", data=data,
                       headers={"User-Agent": "ProtunNext-CI/1", "Content-Type": "application/json",
@@ -39,6 +51,7 @@ def review(payload):
                                "anthropic-version": "2023-06-01"})
     with urlopen(request, timeout=420) as response:
         result = json.load(response)
+    diagnostic(model, result, result["stop_reason"])
     if result["model"] != model or result["stop_reason"] != "end_turn":
         raise ValueError("Unexpected model or incomplete independent review")
     return "".join(part["text"] for part in result["content"] if part["type"] == "text")
@@ -47,7 +60,7 @@ def review(payload):
 def second_opinion(payload):
     model = "deepseek-v4.1-flash"
     model_policy.preflight(model)
-    data = json.dumps({"model": model, "max_tokens": 12000,
+    data = json.dumps({"model": model, "max_tokens": 24000,
                        "messages": [{"role": "system", "content": SYSTEM},
                                     {"role": "user", "content": payload}]}).encode()
     request = Request("https://opencode.ai/inference/openai/v1/chat/completions", data=data,
@@ -56,6 +69,7 @@ def second_opinion(payload):
     with urlopen(request, timeout=420) as response:
         result = json.load(response)
     choice, = result["choices"]
+    diagnostic(model, result, choice["finish_reason"])
     if result["model"] != model or choice["finish_reason"] != "stop":
         raise ValueError("Unexpected comparison model or incomplete response")
     return choice["message"]["content"]
@@ -66,7 +80,8 @@ def packet(update, base, head, rows):
     refs.update(t.split("::")[0] for row in rows for t in row.get("tests", []))
     paths = coverage.tracked(head)
     body = {
-        "upstream": coverage.git("diff", update["base"], update["commit"]).decode(),
+        "upstream": coverage.git("diff", update["base"], update["commit"], "--",
+                                 *(r["path"] for r in rows)).decode(),
         "candidate": coverage.git("diff", base, head, "--", ".", ":!" + coverage.REPORT.as_posix()).decode(),
         "rows": list(enumerate(rows)),
         "evidence": {path: coverage.git("show", f"{head}:{path}").decode()
@@ -76,6 +91,26 @@ def packet(update, base, head, rows):
     if len(payload.encode()) > 1_600_000:
         raise ValueError("Review exceeds bounded input, split the proposal")
     return payload
+
+
+def audit(update, base, head, rows, reviewer):
+    # Unfinished rows cannot pass and need no inference. Preserve original indices.
+    pending = [[i, "pending"] for i, row in enumerate(rows) if row.get("status") == "unresolved"]
+    indices = [i for i, row in enumerate(rows) if row.get("status") != "unresolved"]
+    batches = [indices[i:i + 8] for i in range(0, len(indices), 8)]
+    if len(batches) > 24:
+        raise ValueError("Too many review batches")
+
+    def run(batch):
+        payload = packet(update, base, head, [rows[i] for i in batch])
+        results = verdicts(reviewer(payload), len(batch))
+        return [[batch[i], verdict] for i, verdict in results]
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for result in pool.map(run, batches):
+            pending.extend(result)
+            print(reviewer.__name__, json.dumps(result), flush=True)
+    return sorted(pending)
 
 
 def main():
@@ -96,19 +131,18 @@ def main():
         return
     rows = record["files"]
     issues = coverage.problems(update["base"], update["commit"], expected, base, head)
-    payload = packet(update, base, head, rows)
     if os.getenv("COMPARE") == "true":
         failures = []
         for reviewer in (review, second_opinion):
             try:
-                results = verdicts(reviewer(payload), len(rows))
+                results = audit(update, base, head, rows, reviewer)
                 print(reviewer.__name__, head, json.dumps(results), flush=True)
             except (OSError, KeyError, TypeError, ValueError) as error:
-                failures.append((reviewer.__name__, type(error).__name__))
+                failures.append((reviewer.__name__, type(error).__name__, getattr(error, "code", None)))
         if failures:
             raise ValueError(f"Comparison failed: {failures}")
         return
-    results = verdicts(review(payload), len(rows))
+    results = audit(update, base, head, rows, review)
     gaps = [[i, result] for i, result in results if result != "ok"]
     print(f"Reviewed {len(rows)} rows, {len(gaps)} findings, {len(issues)} structural issues.")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
