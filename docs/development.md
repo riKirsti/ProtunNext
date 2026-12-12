@@ -41,7 +41,7 @@ stable upstream commit gets one tracking issue, even when the check is retried.
 
 The monitor can prepare a draft on GitHub-hosted runners. Proposal generation
 uses the credential configured for the proposal job. If the credential is
-unavailable, the tracking issue still records the update. The next Sunday run
+unavailable, the tracking issue still records the update. The next daily run
 can resume from an existing draft branch. Closing the tracking issue stops
 proposal retries. The proposal job has read-only repository permissions. A separate completion job dispatches platform and linked-erasure
 checks on the bot PR's exact head. Once version alignment and both checks pass,
@@ -70,6 +70,36 @@ Retain existing module paths, generated binding contracts, feature combinations
 and host ownership rules. Review any contract fixture change explicitly. One
 refactor stage belongs in each PR, with scope and acceptance checks reviewed
 before starting the next stage.
+
+### Independent adoption review
+
+The daily 01:00 UTC run resumes open work. Discovery runs on Sunday or manual
+dispatch. A new proposal cannot qualify on its first pass. A separate read-only
+job examines the previous head and sends a text-only comparison to Qwen3.8
+Flash. Only numbered verdicts reach the writer. The merge job requires an
+independent pass on the exact head, the current main base and both verification
+workflows. A change to the proposal invalidates the previous review.
+
+For each ported or covered Rust, Kotlin or Swift row, include a nonempty
+`tests` list with entries like `tests/example.rs::test_name`. Exclusions require
+an `exclusion` category of `sample`, `platform`, `engine` or `test-harness`.
+A name check establishes that the function exists. The independent review
+checks relevance and CI compiles and exercises the applicable suites.
+
+Before inference, compare every listed text tariff tier to the fixed reference
+in `scripts/model_policy.py`. Prices are in USD per million tokens. Missing or
+over-budget tariffs block inference. These are unit price limits, not a total
+spend cap. The first-party catalog is checked separately for each session.
+Never publish prompts, session exports, API keys or raw model replies.
+
+A read-only Linux runner measures the reviewed head against the same base
+with the existing framing and tunnel harnesses. The exact-head merge check
+requires a successful decision. Raw paired results stay in Actions for seven days.
+
+The daily Cargo lock check uses a fresh registry cache and requires a matching
+index entry for every crates.io package. If any are withdrawn, it requests
+targeted updates and rechecks the resulting lock. A separate job publishes the
+lockfile-only draft and runs the same platform and erasure checks before merge.
 
 ## Scheduled maintenance
 

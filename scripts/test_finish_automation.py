@@ -108,6 +108,30 @@ class Autocomplete(unittest.TestCase):
             finish.finish_upstream({"base": old, **candidate})
             merge.assert_not_called()
 
+    def test_independent_review_must_match_exact_candidate(self):
+        sha, base, old, new = "a" * 40, "b" * 40, "c" * 40, "d" * 40
+        pr = {"number": 1, "head": {"ref": "upstream/v99.1.2-" + new, "sha": sha}}
+        previous = {"tag": "v99.1.1", "commit": old}
+        candidate = {"tag": "v99.1.2", "commit": new}
+        with (patch.dict(finish.os.environ, {"GITHUB_REPOSITORY": "owner/repo"}),
+              patch.object(finish, "release_main"),
+              patch.object(finish, "open_pulls", return_value=[pr]),
+              patch.object(finish, "owned", return_value=True),
+              patch.object(finish, "fetch", side_effect=[base, sha]),
+              patch.object(finish, "release_identity", side_effect=[candidate, previous, previous]),
+              patch.object(finish, "git", return_value=base),
+              patch.object(finish.upstream_coverage, "upstream_files", return_value={"src/change.rs"}),
+              patch.object(finish.upstream_coverage, "problems", return_value=[]),
+              patch.object(finish, "merge") as merge):
+            finish.os.environ["REVIEWED_HEAD"] = base
+            finish.finish_upstream({"base": old, **candidate})
+            merge.assert_not_called()
+            finish.os.environ["REVIEWED_HEAD"] = sha
+            finish.fetch.side_effect = [base, sha]
+            finish.release_identity.side_effect = [candidate, previous, previous]
+            finish.finish_upstream({"base": old, **candidate})
+            merge.assert_called_once_with(pr, base, finish.UPSTREAM_BRANCH)
+
     def test_release_retry_finds_first_parent_adoption_after_later_mapping_edits(self):
         old, new = "a" * 40, "b" * 40
         record = {"from": old, "to": new}

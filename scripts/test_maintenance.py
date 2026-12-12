@@ -24,7 +24,7 @@ class Maintenance(unittest.TestCase):
         self.assertEqual(maintenance.cycle_date(delayed, False), delayed)
         workflows = maintenance.ROOT / ".github" / "workflows"
         for filename, cron in (("maintenance.yml", "'0 2 25 * *'"),
-                               ("upstream.yml", "'0 1 * * 0'")):
+                               ("upstream.yml", "'0 1 * * *'")):
             lines = workflows.joinpath(filename).read_text(encoding="utf-8").splitlines()
             self.assertEqual([line.strip() for line in lines if "- cron:" in line],
                              [f"- cron: {cron}"])
