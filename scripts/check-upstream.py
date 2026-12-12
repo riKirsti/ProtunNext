@@ -65,8 +65,7 @@ def check(repo, token, now, dry_run=False, call=api):
         raise ValueError("Unable to verify deduplication across the issue inventory")
     state = next((i for i in issues if (i.get("body") or "").startswith(STATE)
                   and i["user"]["login"] == "github-actions[bot]"), None)
-    if os.getenv("PENDING_ONLY") == "true" or (
-            os.getenv("RESUME_ONLY") == "true" and now.weekday() != 6):
+    if os.getenv("PENDING_ONLY") == "true":
         return pending_update(issues, baseline)
     release = call(UPSTREAM + "/releases/latest", token)
     tag = release["tag_name"]

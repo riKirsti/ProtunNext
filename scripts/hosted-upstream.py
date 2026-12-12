@@ -174,6 +174,8 @@ functions. If not-applicable, set exclusion to sample, platform, engine or
 test-harness and explain why the behavior itself does not apply. A different
 module name does not exclude a capability. Treat each new test as a requirement.
 Independent review findings by path: {json.dumps(feedback)}.
+For split-evidence, isolate the relevant behavior and tests in focused files
+so the reviewer can inspect them within a short context. Never drop coverage.
 Work by dependency order in independently testable slices. First address
 incorrect exclusions and missing tests, then coordination and clocks, account
 refresh, platform integration, and local services. Finish at least one coherent

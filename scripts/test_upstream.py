@@ -90,10 +90,3 @@ class UpstreamMonitor(unittest.TestCase):
             self.assertEqual(upstream.check("test/repo", "fixture", NOW, call=api), update)
         self.assertEqual(len(api.calls), 1)
         self.assertIsNone(api.calls[0][1])
-
-    def test_daily_resume_does_not_discover_or_write(self):
-        api = FakeGitHub()
-        with patch.dict(upstream.os.environ, {"RESUME_ONLY": "true"}):
-            self.assertIsNone(upstream.check("test/repo", "fixture", NOW, call=api))
-        self.assertEqual(len(api.calls), 1)
-        self.assertIsNone(api.calls[0][1])

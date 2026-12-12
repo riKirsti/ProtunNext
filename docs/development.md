@@ -41,7 +41,7 @@ stable upstream commit gets one tracking issue, even when the check is retried.
 
 The monitor can prepare a draft on GitHub-hosted runners. Proposal generation
 uses the credential configured for the proposal job. If the credential is
-unavailable, the tracking issue still records the update. The next daily run
+unavailable, the tracking issue still records the update. The next Sunday run
 can resume from an existing draft branch. Closing the tracking issue stops
 proposal retries. The proposal job has read-only repository permissions. A separate completion job dispatches platform and linked-erasure
 checks on the bot PR's exact head. Once version alignment and both checks pass,
@@ -73,11 +73,14 @@ before starting the next stage.
 
 ### Independent adoption review
 
-The daily 01:00 UTC run resumes open work. Discovery runs on Sunday or manual
-dispatch. A new proposal cannot qualify on its first pass. A separate read-only
+The Sunday 01:00 UTC run checks for releases and resumes open work. Without
+a pending update no model is invoked. The reviewer comparison is manual only.
+Scheduled independent inference waits for a structurally complete proposal.
+A new proposal cannot qualify on its first pass. A separate read-only
 job examines the previous head and sends a text-only comparison to GPT-6 Luna
 with high reasoning. Each stateless request is limited to 225,000 encoded
-bytes and 24,000 output tokens to stay below the long-context price tier. Only numbered verdicts reach the writer. The merge job requires an
+bytes and 24,000 output tokens to stay below the long-context price tier.
+Only numbered verdicts reach the writer. The merge job requires an
 independent pass on the exact head, the current main base and both verification
 workflows. A change to the proposal invalidates the previous review.
 
@@ -97,7 +100,8 @@ A read-only Linux runner measures the reviewed head against the same base
 with the existing framing and tunnel harnesses. The exact-head merge check
 requires a successful decision. Raw paired results stay in Actions for seven days.
 
-The daily Cargo lock check uses a fresh registry cache and requires a matching
+The Wednesday 05:24 UTC Cargo lock check uses no model.
+It uses a fresh registry cache and requires a matching
 index entry for every crates.io package. If any are withdrawn, it requests
 targeted updates and rechecks the resulting lock. A separate job publishes the
 lockfile-only draft and runs the same platform and erasure checks before merge.

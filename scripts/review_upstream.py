@@ -93,8 +93,12 @@ def packet(update, base, head, rows):
                      for path in sorted(refs & paths) if path not in coverage.METADATA},
     }
     payload = json.dumps(body, ensure_ascii=False)
-    if len(payload.encode()) > 1_600_000:
-        raise ValueError("Review exceeds bounded input, split the proposal")
+    if len(rows) == 1 and len(request_bytes(payload)) > model_policy.MAX_REVIEW_BYTES:
+        # Keep the upstream diff and all cited files. Avoid repeating unrelated edits.
+        changed = sorted(refs & coverage.changes(base, head))
+        body["candidate"] = coverage.git("--literal-pathspecs", "diff", base, head,
+                                         "--", *changed).decode() if changed else ""
+        payload = json.dumps(body, ensure_ascii=False)
     return payload
 
 
@@ -110,7 +114,7 @@ def audit(update, base, head, rows, reviewer):
         payload = packet(update, base, head, [rows[i] for i in batch])
         if len(request_bytes(payload)) > model_policy.MAX_REVIEW_BYTES:
             if len(batch) == 1:
-                raise ValueError("Review row exceeds short-context budget")
+                return [[batch[0], "split-evidence"]]
             mid = len(batch) // 2
             return run(batch[:mid]) + run(batch[mid:])
         results = verdicts(reviewer(payload), len(batch))
@@ -151,6 +155,9 @@ def main():
                 failures.append((reviewer.__name__, type(error).__name__, getattr(error, "code", None)))
         if failures:
             raise ValueError(f"Comparison failed: {failures}")
+        return
+    if issues or base != os.environ["GITHUB_SHA"]:
+        print(f"Review deferred until the proposal is current and complete ({len(issues)} issues).")
         return
     results = audit(update, base, head, rows, review)
     gaps = [[i, result] for i, result in results if result != "ok"]
