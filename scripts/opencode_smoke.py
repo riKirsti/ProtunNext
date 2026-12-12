@@ -7,6 +7,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 import opencode_ci
+import review_upstream
 
 
 def completed_tools(output):
@@ -30,6 +31,13 @@ def completed_tools(output):
 
 
 def main():
+    fixture = {"upstream": "Add an automatic retry after a temporary failure.",
+               "candidate": "", "evidence": {},
+               "rows": [[0, {"path": "retry.rs", "status": "unresolved"}]]}
+    report = review_upstream.review(json.dumps(fixture))
+    if review_upstream.verdicts(report, 1) != [[0, "pending"]]:
+        raise ValueError("Reviewer did not preserve an unresolved requirement")
+    print("Independent reviewer recognized the unresolved fixture.", flush=True)
     key = os.environ.pop("OPENCODE_API_KEY", "")
     if not key:
         raise SystemExit("OpenCode smoke requires the repository inference key.")

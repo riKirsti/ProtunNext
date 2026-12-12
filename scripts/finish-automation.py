@@ -273,6 +273,9 @@ def finish_upstream(update):
         if outstanding:
             print("Upstream coverage is pending: " + "; ".join(dict.fromkeys(outstanding)))
             return
+        if os.getenv("REVIEWED_HEAD") != head:
+            print("Independent review pending for the current upstream commit.")
+            return
         merge(pr, base, UPSTREAM_BRANCH)
         release_main()
 

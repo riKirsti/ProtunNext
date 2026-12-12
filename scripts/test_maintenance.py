@@ -24,10 +24,17 @@ class Maintenance(unittest.TestCase):
         self.assertEqual(maintenance.cycle_date(delayed, False), delayed)
         workflows = maintenance.ROOT / ".github" / "workflows"
         for filename, cron in (("maintenance.yml", "'0 2 25 * *'"),
+                               ("lock-health.yml", "'24 5 * * 3'"),
                                ("upstream.yml", "'0 1 * * 0'")):
             lines = workflows.joinpath(filename).read_text(encoding="utf-8").splitlines()
             self.assertEqual([line.strip() for line in lines if "- cron:" in line],
                              [f"- cron: {cron}"])
+
+    def test_upstream_measurements_use_the_qualified_linux_image(self):
+        workflow = (maintenance.ROOT / ".github/workflows/upstream.yml").read_text(encoding="utf-8")
+        job = workflow.split("  performance:\n", 1)[1].split("  regression:\n", 1)[0]
+        self.assertIn("runs-on: ubuntu-24.04", job)
+        self.assertIn("bash scripts/setup-benchmark-sandbox.sh", job)
 
     def test_stages_leave_version_and_workflow_ownership_with_upstream_monitor(self):
         for stage in maintenance.STAGES:

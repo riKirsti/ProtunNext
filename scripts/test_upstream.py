@@ -3,6 +3,7 @@ import importlib.util
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location("upstream", Path(__file__).with_name("check-upstream.py"))
 upstream = importlib.util.module_from_spec(SPEC)
@@ -80,3 +81,12 @@ class UpstreamMonitor(unittest.TestCase):
         self.assertTrue(any(path.endswith("/releases/latest") for path, _, _ in api.calls))
         api.issues[0]["state"] = "closed"
         self.assertIsNone(upstream.check("test/repo", "fixture", retry_day, call=api))
+
+    def test_pending_only_is_read_only_even_on_sunday(self):
+        api = FakeGitHub()
+        update = upstream.check("test/repo", "fixture", NOW, call=api)
+        api.calls.clear()
+        with patch.dict(upstream.os.environ, {"PENDING_ONLY": "true"}):
+            self.assertEqual(upstream.check("test/repo", "fixture", NOW, call=api), update)
+        self.assertEqual(len(api.calls), 1)
+        self.assertIsNone(api.calls[0][1])

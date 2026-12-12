@@ -17,9 +17,9 @@ class Coverage(unittest.TestCase):
             "from": self.previous,
             "to": self.upstream,
             "files": [
-                {"path": "upstream/new.rs", "status": "ported", "reason": "Replace the old hook.",
+                {"path": "upstream/new.rs", "status": "ported", "tests": ["tests/check.rs::new_hook"], "reason": "Replace the old hook.",
                  "evidence": ["src/old.rs", "src/new.rs"]},
-                {"path": "upstream/setting.rs", "status": "already-covered",
+                {"path": "upstream/setting.rs", "status": "already-covered", "tests": ["tests/check.rs::setting"],
                  "reason": "The setting is already handled.", "evidence": ["src/config.rs"]},
                 {"path": "upstream/build.md", "status": "not-applicable",
                  "reason": "Our build guide documents the distinct build.", "evidence": ["docs/building.md"]},
@@ -58,6 +58,15 @@ class Coverage(unittest.TestCase):
     def test_rejects_a_record_for_a_different_upstream_comparison(self):
         self.assertTrue(self.validate({**self.record, "to": "c" * 40}))
         self.assertTrue(self.validate(None))
+
+    def test_generic_exclusion_and_missing_tests_are_incomplete(self):
+        row = self.record["files"][0]
+        row.pop("tests")
+        self.assertTrue(self.validate(self.record))
+        row["status"] = "not-applicable"
+        self.assertTrue(self.validate(self.record))
+        row["exclusion"] = "engine"
+        self.assertFalse(self.validate(self.record))
 
 
 if __name__ == "__main__":

@@ -101,8 +101,8 @@ def check_proposal_version(update, baseline):
 def run_agent(key, prompt):
     try:
         opencode_ci.run(key, prompt, Path.cwd())
-    except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError):
-        print("OpenCode proposal failed or its model could not be verified.")
+    except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as error:
+        print(f"OpenCode proposal failed validation ({type(error).__name__}).")
         return False
     print(f"OpenCode proposal completed with verified model {opencode_ci.MODEL}.")
     return True
@@ -110,13 +110,24 @@ def run_agent(key, prompt):
 
 def failed_checks(branch, head):
     failures = []
+    statuses = json.loads(subprocess.check_output(
+        ["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/commits/{head}/status"]))
+    if any(row["context"] == "protunnext/paired-performance" and row["state"] == "failure"
+           for row in statuses["statuses"]):
+        failures.append("Paired performance regression. Reduce hot-path work or undo the regression.")
     for workflow in ("ci.yml", "security.yml"):
         runs = json.loads(subprocess.check_output(
             ["gh", "run", "list", "--workflow", workflow, "--branch", branch,
              "--commit", head, "--event", "workflow_dispatch", "--limit", "1",
-             "--json", "conclusion"]))
-        if runs and runs[0]["conclusion"] == "failure":
-            failures.append(workflow)
+             "--json", "conclusion,databaseId"]))
+        if runs and runs[0]["conclusion"] not in {"success", "cancelled", ""}:
+            run_id = str(int(runs[0]["databaseId"]))
+            jobs = json.loads(subprocess.check_output(
+                ["gh", "run", "view", run_id, "--repo", os.environ["GITHUB_REPOSITORY"],
+                 "--json", "jobs"]))["jobs"]
+            steps = [(job["name"], step["name"]) for job in jobs for step in job["steps"]
+                     if step["conclusion"] in {"failure", "timed_out"}]
+            failures.append(f"{workflow} run {run_id}: {json.dumps(steps)[:1500]}")
     return failures
 
 
@@ -136,7 +147,10 @@ def propose():
     outstanding = upstream_coverage.problems(previous, upstream, expected, "HEAD")
     complete = old and check_proposal_version(update, baseline) and not outstanding
     failures = failed_checks(branch, old) if complete else []
-    if complete and not failures:
+    gaps = json.loads(os.getenv("REVIEW_GAPS") or "[]")
+    rows = (upstream_coverage.read_record() or {}).get("files", [])
+    feedback = [(rows[index]["path"], reason) for index, reason in gaps if index < len(rows)]
+    if complete and not failures and not feedback:
         print("An adoption candidate is available for automated verification.")
         if not pr or git("merge-base", "HEAD", old) != git("rev-parse", "HEAD"):
             save_proposal(old)
@@ -154,6 +168,18 @@ use ported, already-covered, or not-applicable, add a concrete reason, and cite
 downstream repository file paths in evidence. A ported row must cite a file
 changed by this proposal. Already-covered evidence must exist in the original
 and proposed trees. Version and coverage metadata are not evidence.
+For completed .rs/.kt/.swift entries cite named downstream tests in tests,
+a list of path::function strings for real #[test], #[tokio::test] or @Test
+functions. If not-applicable, set exclusion to sample, platform, engine or
+test-harness and explain why the behavior itself does not apply. A different
+module name does not exclude a capability. Treat each new test as a requirement.
+Independent review findings by path: {json.dumps(feedback)}.
+For split-evidence, isolate the relevant behavior and tests in focused files
+so the reviewer can inspect them within a short context. Never drop coverage.
+Work by dependency order in independently testable slices. First address
+incorrect exclusions and missing tests, then coordination and clocks, account
+refresh, platform integration, and local services. Finish at least one coherent
+slice per pass including regression tests. Preserve prior completed slices.
 Leave uncertain rows unresolved so the next run can resume.
 Only when all files are accounted for, adopt the exact tag and commit in
 the compatibility index, repin upstream requirement source links, and set
@@ -182,9 +208,11 @@ Upstream change summary:
             prompt + f"Read the complete upstream diff in {diff.relative_to(Path.cwd()).as_posix()}.\n"
             "Use the read tool in sections and account for each changed file.\n",
         ):
-            return
+            raise RuntimeError("No verified proposal produced")
     git("add", "-A")
     check_proposal_version(update, baseline)
+    if old and git("write-tree").strip() == git("rev-parse", f"{old}^{{tree}}").strip():
+        raise RuntimeError("No progress on outstanding adoption work")
     save_proposal(old)
 
 

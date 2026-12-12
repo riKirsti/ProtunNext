@@ -71,6 +71,41 @@ and host ownership rules. Review any contract fixture change explicitly. One
 refactor stage belongs in each PR, with scope and acceptance checks reviewed
 before starting the next stage.
 
+### Independent adoption review
+
+The Sunday 01:00 UTC run checks for releases and resumes open work. Without
+a pending update no model is invoked. The reviewer comparison is manual only.
+Scheduled independent inference waits for a structurally complete proposal.
+A new proposal cannot qualify on its first pass. A separate read-only
+job examines the previous head and sends a text-only comparison to GPT-6 Luna
+with high reasoning. Each stateless request is limited to 225,000 encoded
+bytes and 24,000 output tokens to stay below the long-context price tier.
+Only numbered verdicts reach the writer. The merge job requires an
+independent pass on the exact head, the current main base and both verification
+workflows. A change to the proposal invalidates the previous review.
+
+For each ported or covered Rust, Kotlin or Swift row, include a nonempty
+`tests` list with entries like `tests/example.rs::test_name`. Exclusions require
+an `exclusion` category of `sample`, `platform`, `engine` or `test-harness`.
+A name check establishes that the function exists. The independent review
+checks relevance and CI compiles and exercises the applicable suites.
+
+Before inference, compare every listed text tariff tier to the fixed reference
+in `scripts/model_policy.py`. Prices are in USD per million tokens. Missing or
+over-budget tariffs block inference. These are unit price limits, not a total
+spend cap. The first-party catalog is checked separately for each session.
+Never publish prompts, session exports, API keys or raw model replies.
+
+A read-only Linux runner measures the reviewed head against the same base
+with the existing framing and tunnel harnesses. The exact-head merge check
+requires a successful decision. Raw paired results stay in Actions for seven days.
+
+The Wednesday 05:24 UTC Cargo lock check uses no model.
+It uses a fresh registry cache and requires a matching
+index entry for every crates.io package. If any are withdrawn, it requests
+targeted updates and rechecks the resulting lock. A separate job publishes the
+lockfile-only draft and runs the same platform and erasure checks before merge.
+
 ## Scheduled maintenance
 
 The **Monthly maintenance** workflow runs on the 25th of each month at 02:00 UTC

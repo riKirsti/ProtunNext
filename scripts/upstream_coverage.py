@@ -65,6 +65,12 @@ def validate(record, previous, upstream, expected, before, after, modified):
         if any(not isinstance(ref, str) for ref in refs):
             issues.append("evidence paths must be strings")
             continue
+        if path.endswith((".rs", ".kt", ".swift")):
+            if status == "not-applicable":
+                if row.get("exclusion") not in ("sample", "platform", "engine", "test-harness"):
+                    issues.append(f"{path} needs an explicit exclusion category")
+            elif not row.get("tests"):
+                issues.append(f"{path} needs named test evidence")
         evidence = set(refs)
         # Removed files can be evidence for an intentional downstream deletion.
         if not evidence <= (before | after) - METADATA:
@@ -102,5 +108,33 @@ def seed(previous, upstream, expected):
 
 
 def problems(previous, upstream, expected, base, head=None):
-    return validate(read_record(head), previous, upstream, expected,
-                    tracked(base), tracked(head), changes(base, head))
+    record = read_record(head)
+    paths = tracked(head)
+    issues = validate(record, previous, upstream, expected, tracked(base), paths, changes(base, head))
+    if isinstance(record, dict) and isinstance(record.get("files"), list):
+        issues.extend(test_evidence(record["files"], head, paths))
+    return issues
+
+
+def test_evidence(rows, head, paths):
+    """Resolve test citations in the proposed Git tree, without executing it."""
+    files = {}
+    for row in rows:
+        if not isinstance(row, dict) or row.get("status") not in COMPLETE_STATUSES:
+            continue
+        tests = row.get("tests", [])
+        if not isinstance(tests, list):
+            yield "invalid test list"
+            continue
+        for citation in tests:
+            path, _, name = str(citation).partition("::")
+            if (path not in paths or not path.startswith(("src/", "tests/", "android/src/", "apple/"))
+                    or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name)):
+                yield "untracked or malformed test citation"
+                continue
+            if path not in files:
+                files[path] = git("show", f"{head or ''}:{path}").decode("utf-8")
+            if not re.search(r"(?m)^\s*(?:#\[(?:tokio::)?test(?:\([^\n]*\))?\]|@Test)"
+                             r"\s*(?:async\s+)?(?:fn|fun)\s+" + re.escape(name) + r"\s*\(",
+                             files[path]):
+                yield f"{path} lacks cited test {name}"

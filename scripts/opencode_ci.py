@@ -1,6 +1,7 @@
 """Run the pinned OpenCode CLI and verify the model before accepting edits."""
 
 import json
+import model_policy
 import os
 from pathlib import Path
 import subprocess
@@ -56,6 +57,9 @@ def verify_models(output, session):
 
 
 def run(key, prompt, work):
+    if not MODEL.startswith("opencode/"):
+        raise ValueError("Unexpected inference provider")
+    model_policy.preflight(MODEL.split("/", 1)[1])
     config_path = work / "opencode.json"
     if (work / "opencode.jsonc").exists():
         raise ValueError("Unexpected project OpenCode configuration")
@@ -88,14 +92,14 @@ def run(key, prompt, work):
                 [executable, "run", "--standalone", "--format", "json", "--agent", "build",
                  "--model", MODEL, "--file", str(prompt_path), "--",
                  "Read the attached task and prepare the scoped proposal."],
-                env={**child, "OPENCODE_API_KEY": key}, stdin=subprocess.DEVNULL, **invocation)
+                timeout=2400, env={**child, "OPENCODE_API_KEY": key}, stdin=subprocess.DEVNULL, **invocation)
             session = completed_session(execution.stdout)
             if execution.returncode:
                 raise ValueError("OpenCode inference exited unsuccessfully")
             print("OpenCode inference completed; verifying the session export.", flush=True)
             exported = subprocess.run(
                 [executable, "session", "export", "--standalone", "--sanitize", session],
-                env=child, stdin=subprocess.DEVNULL, **invocation)
+                timeout=120, env=child, stdin=subprocess.DEVNULL, **invocation)
             if exported.returncode:
                 raise ValueError("OpenCode could not export the private session")
             verify_models(exported.stdout, session)
