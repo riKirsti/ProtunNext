@@ -91,6 +91,7 @@ jobs:
     permissions:
       actions: read
       contents: read
+      statuses: read
       pull-requests: read
     outputs:
       patch: ${{ steps.proposal.outputs.patch }}
@@ -151,6 +152,8 @@ jobs:
     permissions:
       contents: read
     timeout-minutes: 180
+    outputs:
+      regression: ${{ steps.measure.outputs.regression }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -160,7 +163,8 @@ jobs:
         with:
           toolchain: '1.100.0'
       - run: bash scripts/setup-benchmark-sandbox.sh
-      - run: python3 scripts/upstream_performance.py
+      - id: measure
+        run: python3 scripts/upstream_performance.py
         env:
           REVIEWED_HEAD: ${{ needs.review.outputs.approved }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -170,6 +174,23 @@ jobs:
           path: ${{ runner.temp }}/upstream-performance.json
           if-no-files-found: error
           retention-days: 7
+  regression:
+    needs: [review, performance]
+    if: always() && needs.performance.outputs.regression == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEWED_HEAD: ${{ needs.review.outputs.approved }}
+        run: |
+          [[ "$REVIEWED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$REVIEWED_HEAD" \
+            -f state=failure -f context=protunnext/paired-performance \
+            -f description="Paired performance regression" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
   complete:
     needs: [check, review, propose, draft, performance]
     if: >-

@@ -35,6 +35,9 @@ def main():
             result["decision"] = m.qualification_decision(
                 result["framing"], result["downloads"], "linux-x64", None)
     m.data_dir("upstream-performance.json").write_text(json.dumps(result), encoding="utf-8")
+    if result["decision"] == "regression":
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print("regression=true", file=output)
     if result["decision"] not in {"passed", "no runtime changes"}:
         raise SystemExit("Paired measurement did not qualify this candidate")
 

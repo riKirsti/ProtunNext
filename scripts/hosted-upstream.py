@@ -110,6 +110,11 @@ def run_agent(key, prompt):
 
 def failed_checks(branch, head):
     failures = []
+    statuses = json.loads(subprocess.check_output(
+        ["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/commits/{head}/status"]))
+    if any(row["context"] == "protunnext/paired-performance" and row["state"] == "failure"
+           for row in statuses["statuses"]):
+        failures.append("Paired performance regression. Reduce hot-path work or undo the regression.")
     for workflow in ("ci.yml", "security.yml"):
         runs = json.loads(subprocess.check_output(
             ["gh", "run", "list", "--workflow", workflow, "--branch", branch,
