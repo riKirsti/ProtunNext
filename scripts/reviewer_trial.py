@@ -51,7 +51,7 @@ def git(*args):
     return subprocess.check_output(["git", *args]).decode()
 
 
-def invoke(model, payload):
+def invoke(model, payload, coding=False):
     preflight(model)
     key = os.environ["OPENCODE_API_KEY"]
     headers = {"Content-Type": "application/json", "User-Agent": "ProtunNext-CI/1"}
@@ -88,6 +88,8 @@ def invoke(model, payload):
                        for p in item["content"] if p["type"] == "output_text")
     else:
         text = result["choices"][0]["message"]["content"]
+    if coding:
+        return text
     answers = json.loads(text.strip().removeprefix("\x60\x60\x60json").removesuffix("\x60\x60\x60"))
     if type(answers) is not list or len(answers) != len(CLAIMS) or any(
             type(v) is not int or v not in (0, 1) for v in answers):

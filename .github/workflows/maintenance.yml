@@ -34,10 +34,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - uses: ./.github/actions/setup-opencode
+      - run: bash scripts/setup-benchmark-sandbox.sh
       - env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-        run: python scripts/reviewer_trial.py
+        run: python scripts/coding_trial.py
   benchmark-smoke:
     if: github.event_name == 'workflow_dispatch' && inputs.preview && !inputs.opencode_smoke && !inputs.benchmark_evidence
     strategy:
