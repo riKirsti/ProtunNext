@@ -75,8 +75,9 @@ before starting the next stage.
 
 The daily 01:00 UTC run resumes open work. Discovery runs on Sunday or manual
 dispatch. A new proposal cannot qualify on its first pass. A separate read-only
-job examines the previous head and sends a text-only comparison to Qwen3.8
-Flash. Only numbered verdicts reach the writer. The merge job requires an
+job examines the previous head and sends a text-only comparison to GPT-6 Luna
+with high reasoning. Each stateless request is limited to 225,000 encoded
+bytes and 24,000 output tokens to stay below the long-context price tier. Only numbered verdicts reach the writer. The merge job requires an
 independent pass on the exact head, the current main base and both verification
 workflows. A change to the proposal invalidates the previous review.
 

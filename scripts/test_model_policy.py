@@ -55,3 +55,30 @@ class ModelPolicy(unittest.TestCase):
             git.return_value = b"fn rotation() {}"
             self.assertTrue(list(coverage.test_evidence(rows, "abc", {"tests/check.rs"})))
             self.assertTrue(list(coverage.test_evidence(rows, "abc", set())))
+
+    def test_context_limit_and_nonstandard_routing(self):
+        with self.assertRaises(ValueError):
+            policy.preflight(policy.REVIEWER, request=b"x" * (policy.MAX_REVIEW_BYTES + 1))
+        with self.assertRaises(ValueError):
+            policy.preflight(policy.REVIEWER, request=b'{"service_tier":"priority"}')
+        with self.assertRaises(ValueError):
+            policy.preflight(policy.REVIEWER)
+        tier = {"price": 0, "cache": {"read": Decimal("0.02")},
+                "when": {"context": {"gt": 272000}}}
+        self.rates["input"]["overrides"] = [tier]
+        policy.validate(policy.REVIEWER, [self.row], short=True)
+        with self.assertRaises(ValueError):
+            policy.validate(policy.REVIEWER, [self.row])
+        tier["when"]["context"]["gt"] = 100000
+        with self.assertRaises(ValueError):
+            policy.validate(policy.REVIEWER, [self.row], short=True)
+
+    def test_pending_rows_never_reach_model_and_split_keeps_original_indices(self):
+        rows = [{"status": status} for status in ("ported", "unresolved", "already-covered")]
+
+        def packet(update, base, head, subset):
+            return "x" * (150000 * len(subset))
+
+        with patch.object(review, "packet", side_effect=packet):
+            verdict = review.audit({}, "base", "head", rows, lambda payload: '[[0,"test-gap"]]')
+            self.assertEqual(verdict, [[0, "test-gap"], [1, "pending"], [2, "test-gap"]])

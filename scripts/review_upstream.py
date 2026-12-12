@@ -35,26 +35,31 @@ def verdicts(content, count):
 def diagnostic(model, result, stop):
     usage = result.get("usage", {})
     count = usage.get("output_tokens", usage.get("completion_tokens", 0))
-    if stop not in {"max_tokens", "length", "stop", "end_turn"}:
+    if stop not in {"max_tokens", "length", "stop", "end_turn", "completed"}:
         stop = "other"
     print(f"{model} identity={result['model'] == model} finish={stop} output={int(count)}", flush=True)
 
 
+def request_bytes(payload):
+    return json.dumps({"model": model_policy.REVIEWER, "max_output_tokens": 24000,
+                       "instructions": SYSTEM, "input": payload, "reasoning": {"effort": "high"}},
+                      ensure_ascii=False).encode()
+
+
 def review(payload):
     model = model_policy.REVIEWER
-    model_policy.preflight(model)
-    data = json.dumps({"model": model, "max_tokens": 24000, "system": SYSTEM,
-                       "messages": [{"role": "user", "content": payload}]}).encode()
-    request = Request("https://opencode.ai/inference/anthropic/v1/messages", data=data,
+    data = request_bytes(payload)
+    model_policy.preflight(model, request=data)
+    request = Request("https://opencode.ai/inference/openai/v1/responses", data=data,
                       headers={"User-Agent": "ProtunNext-CI/1", "Content-Type": "application/json",
-                               "x-api-key": os.environ["OPENCODE_API_KEY"],
-                               "anthropic-version": "2023-06-01"})
+                               "Authorization": "Bearer " + os.environ["OPENCODE_API_KEY"]})
     with urlopen(request, timeout=420) as response:
         result = json.load(response)
-    diagnostic(model, result, result["stop_reason"])
-    if result["model"] != model or result["stop_reason"] != "end_turn":
+    diagnostic(model, result, result["status"])
+    if result["model"] != model or result["status"] != "completed":
         raise ValueError("Unexpected model or incomplete independent review")
-    return "".join(part["text"] for part in result["content"] if part["type"] == "text")
+    return "".join(part["text"] for item in result["output"] if item["type"] == "message"
+                   for part in item["content"] if part["type"] == "output_text")
 
 
 def second_opinion(payload):
@@ -103,6 +108,11 @@ def audit(update, base, head, rows, reviewer):
 
     def run(batch):
         payload = packet(update, base, head, [rows[i] for i in batch])
+        if len(request_bytes(payload)) > model_policy.MAX_REVIEW_BYTES:
+            if len(batch) == 1:
+                raise ValueError("Review row exceeds short-context budget")
+            mid = len(batch) // 2
+            return run(batch[:mid]) + run(batch[mid:])
         results = verdicts(reviewer(payload), len(batch))
         return [[batch[i], verdict] for i, verdict in results]
 
