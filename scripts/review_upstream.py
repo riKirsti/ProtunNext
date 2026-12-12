@@ -44,6 +44,23 @@ def review(payload):
     return "".join(part["text"] for part in result["content"] if part["type"] == "text")
 
 
+def second_opinion(payload):
+    model = "deepseek-v4.1-flash"
+    model_policy.preflight(model)
+    data = json.dumps({"model": model, "max_tokens": 12000,
+                       "messages": [{"role": "system", "content": SYSTEM},
+                                    {"role": "user", "content": payload}]}).encode()
+    request = Request("https://opencode.ai/inference/openai/v1/chat/completions", data=data,
+                      headers={"User-Agent": "ProtunNext-CI/1", "Content-Type": "application/json",
+                               "Authorization": "Bearer " + os.environ["OPENCODE_API_KEY"]})
+    with urlopen(request, timeout=420) as response:
+        result = json.load(response)
+    choice, = result["choices"]
+    if result["model"] != model or choice["finish_reason"] != "stop":
+        raise ValueError("Unexpected comparison model or incomplete response")
+    return choice["message"]["content"]
+
+
 def packet(update, base, head, rows):
     refs = {ref for row in rows for ref in row.get("evidence", [])}
     refs.update(t.split("::")[0] for row in rows for t in row.get("tests", []))
@@ -79,7 +96,19 @@ def main():
         return
     rows = record["files"]
     issues = coverage.problems(update["base"], update["commit"], expected, base, head)
-    results = verdicts(review(packet(update, base, head, rows)), len(rows))
+    payload = packet(update, base, head, rows)
+    if os.getenv("COMPARE") == "true":
+        failures = []
+        for reviewer in (review, second_opinion):
+            try:
+                results = verdicts(reviewer(payload), len(rows))
+                print(reviewer.__name__, head, json.dumps(results), flush=True)
+            except (OSError, KeyError, TypeError, ValueError) as error:
+                failures.append((reviewer.__name__, type(error).__name__))
+        if failures:
+            raise ValueError(f"Comparison failed: {failures}")
+        return
+    results = verdicts(review(payload), len(rows))
     gaps = [[i, result] for i, result in results if result != "ok"]
     print(f"Reviewed {len(rows)} rows, {len(gaps)} findings, {len(issues)} structural issues.")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:

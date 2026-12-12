@@ -4,6 +4,10 @@ on:
     - cron: '0 1 * * *'
   workflow_dispatch:
     inputs:
+      compare_reviewers:
+        description: Compare reviewers on the pending draft without writing or publishing
+        type: boolean
+        default: false
       dry_run:
         description: Check now without writing issues, merging or publishing
         type: boolean
@@ -14,8 +18,31 @@ concurrency:
   group: upstream-release-monitor
   cancel-in-progress: false
 jobs:
+  compare:
+    if: github.event_name == 'workflow_dispatch' && inputs.compare_reviewers
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: pending
+        run: python3 scripts/check-upstream.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PENDING_ONLY: 'true'
+      - if: steps.pending.outputs.update != ''
+        run: python3 scripts/review_upstream.py
+        env:
+          UPDATE: ${{ steps.pending.outputs.update }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          COMPARE: 'true'
   check:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !inputs.compare_reviewers
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
