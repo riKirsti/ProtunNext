@@ -16,7 +16,7 @@ internal class CacheStore(context: Context, private val cipher: PersistentCacheC
     private val prefs = context.getSharedPreferences("protun-next-cache", Context.MODE_PRIVATE)
     private val memory = HashMap<String, ByteArray>()
     private val lock = Any()
-    private fun prefix(userId: String): String = MessageDigest.getInstance("SHA-256")
+    internal fun prefix(userId: String): String = MessageDigest.getInstance("SHA-256")
         .digest(userId.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) } + ":"
     fun forUser(userId: String): PersistentCache {
         val prefix = prefix(userId)

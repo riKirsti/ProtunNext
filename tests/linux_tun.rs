@@ -568,6 +568,7 @@ fn tracked_customer_reply_outside_virtual_subnet_survives_the_real_tun_pipeline(
                 wg_private_key: Some(api::WgClientPrivateKey([7; 32])),
             },
             sni_strategy: api::SniStrategy::Random,
+            coordination: None,
         },
         Some(tun.try_clone().unwrap().into_raw_fd()),
         Box::new(move |state| {
@@ -685,6 +686,7 @@ fn local_http_exists_offline_and_its_tcp_session_survives_worker_replacement() {
             network_available: false,
             pcap_file: None,
             sni_strategy: SniStrategy::Random,
+            coordination: None,
         },
         Some(tun.into_raw_fd()),
         Box::new(move |state| {

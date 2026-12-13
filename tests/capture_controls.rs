@@ -48,7 +48,7 @@ fn capture_owned_descriptors_support_write_only_files_and_nonseekable_streams() 
 #[test]
 fn capture_append_overwrite_limits_and_stop_events_use_real_files() {
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("capture.pcap");
+    let path = directory.path().join("nested/path/capture.pcap");
     let request = |mode, max_bytes| PcapFileInfo {
         file: PcapFile::Path {
             path: path.to_str().unwrap().to_owned(),

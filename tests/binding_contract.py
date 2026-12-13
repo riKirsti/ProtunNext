@@ -17,12 +17,16 @@ def check_contract(api):
         "request_local_agent_stats": ["self"],
         "provide_api_fork_selector": ["self", "fork_selector_info"],
         "invalidate_certificate": ["self"],
+        "authorize_local_service": ["self", "service", "peer_ip", "peer_port"],
+        "local_service_decide_connection_accepted": ["self", "request_id", "decision"],
+        "local_service_set_out_of_tunnel_dns_server": ["self", "dns_server_ip", "dns_server_port"],
+        "local_service_dns_server": ["self"],
     }
     for name, arguments in methods.items():
         method = getattr(api.Connection, name)
         assert list(inspect.signature(method).parameters) == arguments, name
     records = {
-        "InitialConnectionConfig": ["peers", "network_available", "pcap_file", "connection_mode", "sni_strategy"],
+        "InitialConnectionConfig": ["peers", "network_available", "pcap_file", "connection_mode", "sni_strategy", "coordination"],
         "PeerInfo": ["peer_id", "server_ip", "server_public_key", "udp_ports", "tcp_ports",
                      "tls_ports", "priority", "exit_label", "server_name"],
         "ConfigUpdate": ["peers", "settings", "tun"],
@@ -53,4 +57,4 @@ def check_contract(api):
     }.items():
         for method in methods:
             assert callable(getattr(getattr(api, name), method)), f"{name}.{method}"
-    print("Generated v3.0.5 connection, record and callback contracts passed")
+    print("Generated v4.0.1 connection, record and callback contracts passed")

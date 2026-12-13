@@ -1,8 +1,8 @@
 # Development
 
 ProtunNext is a Rust library and low-level CLI targeting the public functionality
-of [Protun v3.0.5](https://github.com/ProtonVPN/protun/tree/a498c38ae6ffb0e68e7190b2831ef985d73fa6da),
-commit a498c38ae6ffb0e68e7190b2831ef985d73fa6da. This pinned release is the
+of [Protun v4.0.1](https://github.com/ProtonVPN/protun/tree/4bdad7ae99b4f9247e944744857d7192f4abeebf),
+commit 4bdad7ae99b4f9247e944744857d7192f4abeebf. This pinned release is the
 authoritative upstream baseline; the upstream default branch is not a substitute.
 Implementation coverage and live/device acceptance are separate.
 The machine-readable ledger in `src/requirements.json` powers `status`,

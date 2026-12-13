@@ -1,13 +1,17 @@
 //! Control commands execute on a supervisor thread, never in the packet loop.
+use super::coordination::Coordination;
 use super::{
     capture::CaptureInput,
     capture_worker::{CaptureState, Pending as CapturePending, Request as CaptureRequest},
     keys::Identity,
     types::*,
 };
+use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(feature = "local-agent")]
 mod account;
 mod notifications;
+pub(crate) mod services;
+pub use services::LocalServiceDns;
 mod peers;
 use crate::{
     Result,
@@ -30,6 +34,7 @@ pub(crate) enum Command {
     Update(ConfigUpdate),
     Connectivity(ConnectivityEvent),
     Disconnect,
+    Service(services::Request),
     Capture(PcapFileInfo),
     StopCapture,
     Stats,
@@ -40,6 +45,8 @@ pub(crate) enum Command {
 }
 #[cfg_attr(feature = "uniffi", derive(uniffi::Object))]
 pub struct Connection {
+    services: Arc<services::Services>,
+    stopping: Arc<AtomicBool>,
     sender: mpsc::Sender<Command>,
     join: Mutex<Option<JoinHandle<()>>>,
 }
@@ -58,6 +65,8 @@ impl Connection {
         self.send(Command::Connectivity(event));
     }
     pub fn disconnect(&self) {
+        self.stopping.store(true, Ordering::Release);
+        self.services.close();
         self.send(Command::Disconnect);
     }
     pub fn disconnect_and_wait(&self) {
@@ -106,31 +115,62 @@ impl Connection {
         socket_protector: Option<Arc<dyn SocketProtector>>,
         cache: Box<dyn PersistentCache>,
     ) -> Self {
-        let (sender, receiver) = mpsc::channel();
-        let join = thread::Builder::new()
-            .name("protun-next-control".into())
-            .spawn(move || {
-                let mut actor = Supervisor::new(
-                    config,
-                    socket_protector,
-                    Arc::from(cache),
-                    Notifications::new(state_change_callback, event_callback),
-                );
-                match owned_tun {
-                    Ok(tun) => actor.tun = tun,
-                    Err(error) => {
-                        actor.disconnected(Some(error.to_string()));
-                        return;
-                    }
-                }
-                if let Err(error) = actor.initialize() {
+        let coordination = config.coordination.clone();
+        let local_agent = matches!(config.connection_mode, ConnectionMode::LocalAgent { .. });
+        Self::spawn_control(coordination, local_agent, move |receiver, gate| {
+            let mut actor = Supervisor::new(
+                config,
+                socket_protector,
+                Arc::from(cache),
+                Notifications::new(state_change_callback, event_callback),
+            );
+            #[cfg(feature = "control-plane")]
+            {
+                actor.gate = Some(gate);
+            }
+            #[cfg(not(feature = "control-plane"))]
+            drop(gate);
+            match owned_tun {
+                Ok(tun) => actor.tun = tun,
+                Err(error) => {
                     actor.disconnected(Some(error.to_string()));
                     return;
                 }
-                actor.run(receiver);
+            }
+            if let Err(error) = actor.initialize() {
+                actor.disconnected(Some(error.to_string()));
+                return;
+            }
+            actor.run(receiver);
+        })
+    }
+    fn spawn_control(
+        coordination: Option<Coordination>,
+        local_agent: bool,
+        run: impl FnOnce(mpsc::Receiver<Command>, services::Gate) + Send + 'static,
+    ) -> Self {
+        let (sender, receiver) = mpsc::channel();
+        let stopping = Arc::new(AtomicBool::new(false));
+        let stop = stopping.clone();
+        let services = Arc::new(services::Services::default());
+        let closing = services.clone();
+        let gate = services::Gate {
+            sender: sender.clone(),
+            services: services.clone(),
+        };
+        let join = thread::Builder::new()
+            .name("protun-next-control".into())
+            .spawn(move || {
+                let _guard = coordination
+                    .filter(|_| local_agent)
+                    .and_then(|scope| scope.enter_connection(&stop));
+                run(receiver, gate);
+                closing.close();
             })
             .expect("control thread creation");
         Self {
+            services,
+            stopping,
             sender,
             join: Mutex::new(Some(join)),
         }
@@ -166,6 +206,7 @@ fn invalid_initial_capture_does_not_stop_managed_connection() {
                 wg_private_key: Some(WgClientPrivateKey([7; 32])),
             },
             sni_strategy: SniStrategy::Random,
+            coordination: None,
         },
         Ok(None),
         Box::new(move |state| state_tx.send(state).unwrap()),
@@ -227,6 +268,8 @@ fn ownership_transfer_closes_even_a_rejected_non_tun_descriptor() {
     );
 }
 struct Supervisor {
+    #[cfg(feature = "control-plane")]
+    gate: Option<services::Gate>,
     config: InitialConnectionConfig,
     tun: Option<TunHandle>,
     protector: Option<Arc<dyn SocketProtector>>,
@@ -257,6 +300,8 @@ impl Supervisor {
     ) -> Self {
         Self {
             config,
+            #[cfg(feature = "control-plane")]
+            gate: None,
             tun: None,
             protector,
             cache,
@@ -304,8 +349,15 @@ impl Supervisor {
         self.peers.rebuild(&mut self.config.peers);
         #[cfg(feature = "control-plane")]
         {
-            let (control, connector) =
+            let (control, mut connector) =
                 crate::connection::ControlNetwork::create(platform::addresses(self.tun.as_ref()))?;
+            connector.portal = self.gate.clone().map(|gate| services::Portal {
+                gate,
+                #[cfg(unix)]
+                protector: self.protector.clone(),
+                #[cfg(windows)]
+                excluded: self.tun.as_ref().map_or(0, |t| t.session.index),
+            });
             self.control = Some(control);
             #[cfg(feature = "local-agent")]
             {
@@ -676,6 +728,7 @@ impl Supervisor {
                 #[cfg(feature = "local-agent")]
                 self.account.request_stats();
             }
+            Command::Service(request) => request.deliver(|event| self.notifications.event(event)),
             Command::Disconnect => {}
         }
         Ok(())
@@ -741,7 +794,7 @@ fn take_tun_update(info: TunStreamInfo) -> Result<Option<TunHandle>> {
 #[cfg(unix)]
 #[cfg_attr(feature = "uniffi", uniffi::export)]
 impl Connection {
-    /// v3.0.5 constructor transfers ownership of the supplied raw descriptor.
+    /// The constructor transfers ownership of the supplied raw descriptor.
     #[cfg_attr(feature = "uniffi", uniffi::constructor)]
     pub fn unix_connect(
         config: InitialConnectionConfig,
@@ -765,5 +818,75 @@ impl Connection {
             tun: Some(tun_fd),
             ..Default::default()
         });
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn supplied_keys_bypass_the_cache() {
+    let cache = Arc::new(super::cache::MemoryCache::default());
+    let start = |key| {
+        let mut supervisor = Supervisor::new(
+            InitialConnectionConfig {
+                peers: vec![],
+                network_available: false,
+                pcap_file: None,
+                connection_mode: ConnectionMode::NoLocalAgent {
+                    wg_private_key: key,
+                },
+                sni_strategy: SniStrategy::Random,
+                coordination: None,
+            },
+            None,
+            cache.clone(),
+            Notifications::new(Box::new(|_| {}), Box::new(|_| {})),
+        );
+        supervisor.initialize().unwrap();
+        supervisor.key
+    };
+    assert!(*start(Some(WgClientPrivateKey([7; 32]))) == [7; 32]);
+    assert!(cache.get(CacheKey::PrivateKey).is_none());
+    let generated = start(None);
+    assert!(cache.get(CacheKey::PrivateKey).is_some());
+    assert!(*start(None) == *generated);
+    assert!(*start(Some(WgClientPrivateKey([9; 32]))) == [9; 32]);
+    assert!(*start(None) == *generated);
+}
+
+#[cfg(all(test, feature = "local-agent"))]
+#[test]
+fn supervisor_respects_account_activity_and_interrupts_queued_work() {
+    use super::coordination::Coordinator;
+    let d = tempfile::tempdir().unwrap();
+    let scope = Coordination {
+        coordinator: Coordinator::file_based(d.path().to_string_lossy().into_owned()),
+        user_id: "one".into(),
+    };
+    for (tracked, account) in [(false, true), (true, false), (true, true)] {
+        let held = scope.write_slot().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let c = Connection::spawn_control(
+            tracked.then(|| scope.clone()),
+            account,
+            move |commands, _| {
+                tx.send(()).unwrap();
+                let _ = commands.recv();
+            },
+        );
+        if tracked && account {
+            let end = Instant::now() + Duration::from_secs(2);
+            while !scope.busy().unwrap() {
+                assert!(Instant::now() < end);
+                thread::sleep(Duration::from_millis(2));
+            }
+            assert!(rx.try_recv().is_err());
+            c.disconnect_and_wait();
+            assert!(!scope.busy().unwrap());
+        } else {
+            rx.recv_timeout(Duration::from_secs(2)).unwrap();
+            assert!(!scope.busy().unwrap());
+            c.disconnect_and_wait();
+        }
+        drop(held);
     }
 }

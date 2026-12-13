@@ -12,7 +12,7 @@ pub(crate) struct Service {
 impl Service {
     pub(crate) fn start(network: super::internal::InternalConnector) -> crate::Result<Self> {
         let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
+            .enable_all()
             .build()?;
         let (stop, stopped) = tokio::sync::oneshot::channel();
         let join = std::thread::Builder::new()
@@ -21,7 +21,7 @@ impl Service {
                 runtime.block_on(async {
                     tokio::select! {
                         _ = stopped => {},
-                        _ = run(network.factory().clone(), network.addresses().http()) => {},
+                        _ = run(network) => {},
                     }
                 });
             })?;
@@ -42,7 +42,19 @@ impl Drop for Service {
         }
     }
 }
-pub(crate) async fn run(factory: TransportFactory, address: std::net::SocketAddr) {
+pub(crate) async fn run(network: super::internal::InternalConnector) {
+    let address = network.addresses().http();
+    let factory = network.factory().clone();
+    if let Some(portal) = network.portal {
+        tokio::join!(
+            http(factory.clone(), address),
+            portal.listen(factory, address.ip())
+        );
+    } else {
+        http(factory, address).await;
+    }
+}
+async fn http(factory: TransportFactory, address: std::net::SocketAddr) {
     let Ok(mut listener) = factory.tcp_bind(address) else {
         log::warn!("local connection-test listener could not bind");
         return;
@@ -121,7 +133,7 @@ mod tests {
     #[test]
     fn fixed_local_response_accepts_any_target_and_bounds_request_reading() {
         tokio::runtime::Builder::new_current_thread()
-            .enable_time()
+            .enable_all()
             .build()
             .unwrap()
             .block_on(async {

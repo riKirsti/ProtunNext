@@ -4,6 +4,8 @@ mod device;
 mod interface;
 mod monitor;
 mod net;
+#[cfg(feature = "control-plane")]
+pub(crate) use net::protect as protect_service;
 mod transport;
 mod version;
 mod wait;

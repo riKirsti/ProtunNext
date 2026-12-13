@@ -91,7 +91,7 @@ impl Service {
             .name("protun-next-account".into())
             .spawn(move || {
                 let result = tokio::runtime::Builder::new_current_thread()
-                    .enable_time()
+                    .enable_all()
                     .build()
                     .map_err(Error::from)
                     .and_then(|runtime| {
@@ -170,7 +170,7 @@ fn error_event(
         },
     })
 }
-fn muon_error(endpoint: ApiEndpoint, error: &muon::Error) -> Notice {
+pub(super) fn muon_error(endpoint: ApiEndpoint, error: &muon::Error) -> Notice {
     api_error(
         endpoint,
         error.http_code().map(|s| s.as_u16()),
@@ -178,7 +178,7 @@ fn muon_error(endpoint: ApiEndpoint, error: &muon::Error) -> Notice {
         error.proton_error_reason(),
     )
 }
-fn reply_error(endpoint: ApiEndpoint, reply: &proton_vpn_rcrl::error::Reply) -> Notice {
+pub(super) fn reply_error(endpoint: ApiEndpoint, reply: &proton_vpn_rcrl::error::Reply) -> Notice {
     let info = reply.0.error_info();
     let (code, message) = info
         .maybe_body_error
@@ -209,6 +209,18 @@ fn fork_needed(notices: &mpsc::SyncSender<Notice>) {
         error: ErrorEvent::ForkSelectorNeeded,
     }));
 }
+pub(crate) fn refresh_settings(
+    certificate_duration: Option<CertificateDuration>,
+) -> CertificateRefreshSettings {
+    let mut cert_settings = CertificateRefreshSettings::new("ProtunNext");
+    cert_settings.duration = certificate_duration.map(|duration| match duration {
+        CertificateDuration::Seconds { count } => CertificateApiDuration::Seconds(count),
+        CertificateDuration::Minutes { count } => CertificateApiDuration::Minutes(count),
+        CertificateDuration::Hours { count } => CertificateApiDuration::Hours(count),
+        CertificateDuration::Days { count } => CertificateApiDuration::Days(count),
+    });
+    cert_settings
+}
 async fn run(
     network: InternalConnector,
     mode: ConnectionMode,
@@ -218,10 +230,7 @@ async fn run(
     notices: mpsc::SyncSender<Notice>,
 ) -> Result<()> {
     let addresses = network.addresses();
-    tokio::task::spawn_local(super::local_http::run(
-        network.factory().clone(),
-        addresses.http(),
-    ));
+    tokio::task::spawn_local(super::local_http::run(network.clone()));
     let ConnectionMode::LocalAgent {
         user_agent,
         app_version,
@@ -254,13 +263,7 @@ async fn run(
         .register_sdk(proton_vpn_rcrl::sdk())
         .build()
         .map_err(|_| Error::Invalid("account client configuration"))?;
-    let mut cert_settings = CertificateRefreshSettings::new("ProtunNext");
-    cert_settings.duration = certificate_duration.map(|duration| match duration {
-        CertificateDuration::Seconds { count } => CertificateApiDuration::Seconds(count),
-        CertificateDuration::Minutes { count } => CertificateApiDuration::Minutes(count),
-        CertificateDuration::Hours { count } => CertificateApiDuration::Hours(count),
-        CertificateDuration::Days { count } => CertificateApiDuration::Days(count),
-    });
+    let cert_settings = refresh_settings(certificate_duration);
     let saved = match material::load_certificate(cache.as_ref()) {
         Ok(saved) => saved,
         Err(_) => {

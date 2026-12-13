@@ -1,8 +1,8 @@
 [package]
 name = "protun-next"
-version = "3.0.5"
+version = "4.0.1"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 license = "GPL-3.0-or-later"
 description = "Cross-platform WireGuard, framed TCP and Stealth VPN runtime with native application bindings"
 repository = "https://github.com/riKirsti/ProtunNext"
@@ -24,7 +24,7 @@ windows = ["uniffi", "local-agent"]
 test_utils = ["local-agent", "muon/login", "tokio/net", "tokio/io-util"]
 real-connection-tests = ["test_utils"]
 debug-counters = []
-control-plane = ["dep:futures", "dep:proton-vpn-netstack", "dep:tokio"]
+control-plane = ["dep:hickory-proto", "dep:futures", "dep:proton-vpn-netstack", "dep:tokio"]
 local-agent = ["control-plane", "dep:proton-vpn-local-agent", "dep:muon", "dep:proton-vpn-rcrl", "dep:rand", "dep:httpdate", "dep:x509-parser", "dep:cookie_store", "dep:url"]
 
 [dependencies]
@@ -34,6 +34,8 @@ thiserror = "2"
 zeroize = { version = "1.9.1", features = ["derive"] }
 getrandom = "0.4"
 base64 = "0.22"
+sha2 = "=0.10.9"
+hickory-proto = { version = "=0.26.3", default-features = false, features = ["std"], optional = true }
 proton-boringtun = { version = "=4.9.0", path = "vendor/proton-boringtun", default-features = false, features = ["in-place"] }
 rand_chacha = "0.10"
 rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring", "tls12"] }
@@ -44,9 +46,9 @@ log = "0.4"
 ed25519-dalek = { version = "=3.0.0", features = ["pkcs8", "pem"] }
 pkcs8 = { version = "0.11", features = ["pem"] }
 muon = { version = "=3.0.0", registry = "proton", default-features = false, features = ["transport-hyper", "lenient", "other-product", "unsealed"], optional = true }
-proton-vpn-rcrl = { version = "=2.0.0", registry = "proton", optional = true }
+proton-vpn-rcrl = { version = "=2.1.0", registry = "proton", optional = true }
 proton-vpn-netstack = { version = "=0.8.1", registry = "proton", features = ["async", "std", "rng", "ip-fragmentation"], optional = true }
-tokio = { version = "1.52", features = ["rt", "time", "macros", "sync"], optional = true }
+tokio = { version = "1.52", features = ["rt", "time", "macros", "sync", "net", "io-util"], optional = true }
 rand = { version = "0.10", optional = true }
 httpdate = { version = "1", optional = true }
 x509-parser = { version = "0.18", optional = true }

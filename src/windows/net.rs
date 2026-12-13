@@ -118,7 +118,7 @@ pub(super) fn physical_interface(destination: IpAddr, excluded: u32) -> io::Resu
     best.map(|(_, _, index)| index)
         .ok_or(io::ErrorKind::NetworkUnreachable.into())
 }
-pub(super) fn protect(
+pub(crate) fn protect(
     socket: &socket2::Socket,
     endpoint: SocketAddr,
     excluded: u32,

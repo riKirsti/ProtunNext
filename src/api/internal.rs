@@ -243,6 +243,7 @@ impl Flows {
 }
 #[derive(Clone)]
 pub struct InternalConnector {
+    pub(crate) portal: Option<super::supervisor::services::Portal>,
     addresses: crate::addressing::Addresses,
     factory: TransportFactory,
     flows: Arc<Mutex<Flows>>,
@@ -306,6 +307,7 @@ impl InternalNetwork {
         let flows = Arc::new(Mutex::new(Flows::default()));
         Ok((
             InternalConnector {
+                portal: None,
                 addresses,
                 factory,
                 flows: flows.clone(),

@@ -414,6 +414,36 @@ mod tests {
         }
     }
     #[test]
+    fn first_frame_precedes_later_writes_after_connect() {
+        let mut pool = PacketPool::new(4, 100).unwrap();
+        let mut stream = FramedIo::new(
+            Short {
+                bytes: vec![],
+                max: 3,
+                block: true,
+            },
+            3,
+        )
+        .unwrap();
+        let mut expected = vec![];
+        for id in 1..=3 {
+            let mut packet = pool.take().unwrap();
+            packet.writable()[..32].fill(0);
+            packet.writable()[0] = 1;
+            packet.writable()[4] = id;
+            packet.set_len(32).unwrap();
+            expected.extend_from_slice(&[0, 32]);
+            expected.extend_from_slice(packet.data());
+            assert!(stream.queue(packet).is_ok());
+            assert_eq!(stream.flush(&mut pool).unwrap(), Flush::WouldBlock);
+        }
+        stream.io.block = false;
+        while stream.pending() > 0 {
+            stream.flush(&mut pool).unwrap();
+        }
+        assert_eq!(stream.close(&mut pool).unwrap().bytes, expected);
+    }
+    #[test]
     fn short_writes_and_backpressure_preserve_exact_frame() {
         let mut pool = PacketPool::new(2, 100).unwrap();
         let mut packet = pool.take().unwrap();

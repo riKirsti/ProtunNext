@@ -227,6 +227,7 @@ mod tests {
                     certificate_duration: None,
                 },
                 sni_strategy: SniStrategy::Random,
+                coordination: None,
             },
             None,
             Arc::new(crate::api::cache::MemoryCache::default()),
@@ -305,14 +306,21 @@ mod tests {
         account.update_peer(&peer);
         account.state.connected = true;
         account.state.info.settings.port_forwarding = Some(true);
+        account.state.jails.push(WaitJail {
+            reason: WaitJailReason::LowPlan,
+            code: 1,
+            message: "plan".into(),
+        });
         peer.peer_id = "renamed".into();
         peer.exit_label = Some("requested".into());
         account.update_peer(&peer);
         assert!(account.state.connected);
         assert_eq!(account.state.info.settings.port_forwarding, Some(true));
+        assert_eq!(account.state.jails.len(), 1);
         peer.server_name = Some("different.example.com".into());
         account.update_peer(&peer);
         assert!(!account.state.connected);
+        assert!(account.state.jails.is_empty());
         assert_eq!(account.state.info.settings.port_forwarding, None);
     }
     #[test]
