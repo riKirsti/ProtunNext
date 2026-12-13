@@ -64,6 +64,7 @@ struct Mapping {
     expires: Option<Duration>,
     wire: u16,
     next: u16,
+    prev: u16,
 }
 #[derive(Default)]
 struct Flows {
@@ -74,7 +75,7 @@ struct Flows {
     earliest: Option<Duration>,
 }
 impl Flows {
-    const LINEAR: usize = 8;
+    const LINEAR: usize = 16;
     const CAPACITY: usize = 4096;
     const BUCKETS: usize = Self::CAPACITY * 2;
     // The bucket only accelerates lookup. Every match checks the entire reply tuple.
@@ -90,32 +91,75 @@ impl Flows {
         ((addr ^ ports).wrapping_mul(0x9e3779b9) >> (u32::BITS - Self::BUCKETS.ilog2())) as usize
     }
 
+    fn outgoing(&self, flow: &Flow) -> Option<usize> {
+        if self.heads.is_empty() {
+            self.replies.iter().position(|m| m.flow == *flow)
+        } else {
+            self.outgoing.get(flow).copied()
+        }
+    }
     fn index(&mut self, i: usize) {
         let m = &mut self.replies[i];
-        self.outgoing.insert(m.flow, i);
-        if !self.heads.is_empty() {
-            m.next = std::mem::replace(
-                &mut self.heads[Self::bucket(m.flow.reply(m.wire))],
-                (i + 1) as u16,
-            );
-        }
         if let Some(at) = m.expires {
             self.earliest = Some(self.earliest.unwrap_or(at).min(at));
         }
+        if self.heads.is_empty() {
+            return;
+        }
+        self.outgoing.insert(m.flow, i);
+        m.prev = 0;
+        let next = std::mem::replace(
+            &mut self.heads[Self::bucket(m.flow.reply(m.wire))],
+            (i + 1) as u16,
+        );
+        m.next = next;
+        if next != 0 {
+            self.replies[usize::from(next) - 1].prev = (i + 1) as u16;
+        }
     }
-    fn rebuild(&mut self) {
-        self.earliest = None;
-        self.outgoing.clear();
-        self.heads.fill(0);
-        for i in 0..self.replies.len() {
+    fn unlink(&mut self, i: usize) {
+        let m = &self.replies[i];
+        let next = m.next;
+        let prev = m.prev;
+        if prev == 0 {
+            self.heads[Self::bucket(m.flow.reply(m.wire))] = next;
+        } else {
+            self.replies[usize::from(prev) - 1].next = next;
+        }
+        if next != 0 {
+            self.replies[usize::from(next) - 1].prev = prev;
+        }
+    }
+    fn remove(&mut self, i: usize) {
+        if self.heads.is_empty() {
+            self.replies.swap_remove(i);
+            return;
+        }
+        let last = self.replies.len() - 1;
+        self.unlink(i);
+        if i != last {
+            self.unlink(last);
+        }
+        let removed = self.replies.swap_remove(i);
+        self.outgoing.remove(&removed.flow);
+        if i != last {
             self.index(i);
         }
     }
     fn expire(&mut self, now: Duration) {
-        if self.earliest.is_some_and(|at| at <= now) {
-            self.replies
-                .retain(|m| m.expires.is_none_or(|expiry| expiry > now));
-            self.rebuild();
+        if self.earliest.is_none_or(|at| at > now) {
+            return;
+        }
+        self.earliest = None;
+        // Reverse order means the entry moved into a hole was already checked.
+        for i in (0..self.replies.len()).rev() {
+            if let Some(at) = self.replies[i].expires {
+                if at <= now {
+                    self.remove(i);
+                } else {
+                    self.earliest = Some(self.earliest.unwrap_or(at).min(at));
+                }
+            }
         }
     }
     #[inline]
@@ -147,23 +191,25 @@ impl Flows {
         {
             return Err(Error::Full);
         }
-        if let Some(&i) = self.outgoing.get(&flow) {
+        if let Some(i) = self.outgoing(&flow) {
             // A new socket may reuse a local tuple while its old lease is draining.
             if expires.is_some() || self.replies[i].expires.is_none() {
                 return Err(Error::Full);
             }
-            self.replies.swap_remove(i);
-            self.rebuild();
+            self.remove(i);
         }
         if self.heads.is_empty() && self.replies.len() == Self::LINEAR {
             self.heads.resize(Self::BUCKETS, 0);
-            self.rebuild();
+            for i in 0..self.replies.len() {
+                self.index(i);
+            }
         }
         self.replies.push(Mapping {
             flow,
             wire,
             expires,
             next: 0,
+            prev: 0,
         });
         self.index(self.replies.len() - 1);
         Ok(())
@@ -296,7 +342,7 @@ impl InternalNetwork {
             remote: SocketAddr::new(parsed.destination, parsed.destination_port),
         };
         let mappings = self.flows.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(&index) = mappings.outgoing.get(&flow) else {
+        let Some(index) = mappings.outgoing(&flow) else {
             return Ok(None);
         };
         rewrite_port(
@@ -413,7 +459,7 @@ impl InternalNetwork {
         };
         let mut flows = self.flows.lock().unwrap_or_else(|e| e.into_inner());
         let expires = Some(now + FLOW_TIMEOUT);
-        if let Some(&i) = flows.outgoing.get(&flow) {
+        if let Some(i) = flows.outgoing(&flow) {
             let m = &mut flows.replies[i];
             if m.expires.is_none_or(|expiry| expiry > now) {
                 m.expires = m.expires.max(expires);
@@ -449,7 +495,7 @@ struct Lease {
 impl Drop for Lease {
     fn drop(&mut self) {
         let mut flows = self.flows.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(&i) = flows.outgoing.get(&self.flow) {
+        if let Some(i) = flows.outgoing(&self.flow) {
             let at = flow_now() + FLOW_TIMEOUT;
             flows.replies[i].expires = Some(at);
             flows.earliest = Some(flows.earliest.unwrap_or(at).min(at));
@@ -713,12 +759,12 @@ mod tests {
                 Some((flow.local.port(), flow.origin))
             );
             assert_eq!(
-                flows.replies[flows.outgoing[&flow]].expires,
+                flows.replies[flows.outgoing(&flow).unwrap()].expires,
                 Some(deadline.max(FLOW_TIMEOUT))
             );
             reply.protocol ^= 1;
             assert_eq!(flows.incoming(&reply, Duration::ZERO), None);
-            assert_eq!(flows.replies[flows.outgoing[&flow]].wire, wire);
+            assert_eq!(flows.replies[flows.outgoing(&flow).unwrap()].wire, wire);
         }
         assert_eq!(flows.replies.len(), 4096);
         flows.expire(now);
@@ -730,7 +776,7 @@ mod tests {
     }
 
     #[test]
-    fn collisions_survive_partial_expiry_and_index_rebuilds() {
+    fn collisions_survive_partial_expiry_and_slot_reuse() {
         let mut flows = Flows::default();
         let base = Flow {
             origin: Origin::Customer,
@@ -740,7 +786,9 @@ mod tests {
         };
         for round in 0..4 {
             let start = Duration::from_secs(round * 64);
-            for i in 1..=64u8 {
+            // Odd strides permute the slots while deadlines remain address-based.
+            for slot in 0..64 {
+                let i = 1 + ((slot * (round * 20 + 1)) % 64) as u8;
                 let flow = Flow {
                     local: SocketAddr::new([192, 0, 2, i].into(), 1000),
                     ..base
@@ -749,7 +797,7 @@ mod tests {
                     .insert(flow, 1000, Some(start + Duration::from_secs(u64::from(i))))
                     .unwrap();
             }
-            for cutoff in [0, 1, 32, 56, 64] {
+            for cutoff in 0..=64 {
                 flows.expire(start + Duration::from_secs(cutoff));
                 assert_eq!(flows.replies.len(), 64 - cutoff as usize);
                 for i in 1..=64u8 {
@@ -759,7 +807,7 @@ mod tests {
                     };
                     let found = flows.find(flow.reply(1000));
                     assert_eq!(found.is_some(), u64::from(i) > cutoff);
-                    assert_eq!(found, flows.outgoing.get(&flow).copied());
+                    assert_eq!(found, flows.outgoing(&flow));
                 }
             }
         }
@@ -791,7 +839,7 @@ mod tests {
         flows.replies[0].expires = Some(FLOW_TIMEOUT);
         flows.insert(flow, 6, None).unwrap();
         assert!(flows.find(flow.reply(4)).is_none());
-        assert_eq!(flows.replies[flows.outgoing[&flow]].wire, 6);
+        assert_eq!(flows.replies[flows.outgoing(&flow).unwrap()].wire, 6);
         flows.expire(FLOW_TIMEOUT);
         assert_eq!(flows.replies[flows.find(flow.reply(6)).unwrap()].flow, flow);
     }
