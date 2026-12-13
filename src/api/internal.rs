@@ -189,7 +189,8 @@ impl Flows {
             if *expiry <= now {
                 return None;
             }
-            *expiry = now + FLOW_TIMEOUT;
+            // The timestamp can predate a lease release that took the lock first.
+            *expiry = (*expiry).max(now + FLOW_TIMEOUT);
         }
         Some((m.flow.local.port(), m.flow.origin))
     }
@@ -415,7 +416,7 @@ impl InternalNetwork {
         if let Some(&i) = flows.outgoing.get(&flow) {
             let m = &mut flows.replies[i];
             if m.expires.is_none_or(|expiry| expiry > now) {
-                m.expires = expires;
+                m.expires = m.expires.max(expires);
                 return Ok(m.wire);
             }
         }
@@ -693,7 +694,12 @@ mod tests {
                 remote: SocketAddr::new(remote.parse().unwrap(), i + 1),
             };
             let wire = 1500 + i % 500;
-            flows.insert(flow, wire, Some(now)).unwrap();
+            let deadline = if flow.origin == Origin::Control {
+                now + FLOW_TIMEOUT
+            } else {
+                now
+            };
+            flows.insert(flow, wire, Some(deadline)).unwrap();
             let mut reply = Parsed {
                 source: flow.remote.ip(),
                 destination: flow.local.ip(),
@@ -706,6 +712,10 @@ mod tests {
                 flows.incoming(&reply, Duration::ZERO),
                 Some((flow.local.port(), flow.origin))
             );
+            assert_eq!(
+                flows.replies[flows.outgoing[&flow]].expires,
+                Some(deadline.max(FLOW_TIMEOUT))
+            );
             reply.protocol ^= 1;
             assert_eq!(flows.incoming(&reply, Duration::ZERO), None);
             assert_eq!(flows.replies[flows.outgoing[&flow]].wire, wire);
@@ -714,6 +724,8 @@ mod tests {
         flows.expire(now);
         assert_eq!(flows.replies.len(), 4096);
         flows.expire(FLOW_TIMEOUT);
+        assert_eq!(flows.replies.len(), 2048);
+        flows.expire(now + FLOW_TIMEOUT);
         assert!(flows.replies.is_empty() && flows.outgoing.is_empty());
     }
 
