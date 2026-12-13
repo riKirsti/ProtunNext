@@ -40,15 +40,14 @@ def diagnostic(model, result, stop):
     print(f"{model} identity={result['model'] == model} finish={stop} output={int(count)}", flush=True)
 
 
-def request_bytes(payload):
-    return json.dumps({"model": model_policy.REVIEWER, "max_output_tokens": 24000,
+def request_bytes(payload, model=model_policy.REVIEWER):
+    return json.dumps({"model": model, "max_output_tokens": 24000,
                        "instructions": SYSTEM, "input": payload, "reasoning": {"effort": "high"}},
                       ensure_ascii=False).encode()
 
 
-def review(payload):
-    model = model_policy.REVIEWER
-    data = request_bytes(payload)
+def review(payload, model=model_policy.REVIEWER):
+    data = request_bytes(payload, model)
     model_policy.preflight(model, request=data)
     request = Request("https://opencode.ai/inference/openai/v1/responses", data=data,
                       headers={"User-Agent": "ProtunNext-CI/1", "Content-Type": "application/json",

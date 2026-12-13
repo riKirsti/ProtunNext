@@ -16,21 +16,14 @@ class ModelPolicy(unittest.TestCase):
                       "output": {"price": Decimal("0.47")}}
         self.row = {"id": policy.REVIEWER, "owned_by": "opencode", "cost": {"text": self.rates}}
 
-    def test_all_price_dimensions_and_long_context(self):
-        policy.validate(policy.REVIEWER, [self.row])
-        for dimension, limit in (("input", policy.INPUT), ("output", policy.OUTPUT),
-                                 ("read", policy.READ), ("write", policy.INPUT)):
-            row = copy.deepcopy(self.row)
-            rates = row["cost"]["text"]
-            if dimension in rates:
-                rates[dimension]["price"] = limit + Decimal("0.0001")
-            else:
-                rates["input"]["cache"][dimension] = limit + Decimal("0.0001")
-            with self.assertRaises(ValueError):
-                policy.validate(policy.REVIEWER, [row])
-        self.rates["input"]["overrides"] = [{"price": 0, "cache": {"read": Decimal("0.02")}}]
+    def test_prices_do_not_exclude_qualified_models(self):
+        for model in (policy.REVIEWER, policy.FINAL, policy.WRITER, policy.ALTERNATE):
+            self.rates["output"]["price"] = 100
+            policy.validate(model, [dict(self.row, id=model)])
         with self.assertRaises(ValueError):
-            policy.validate(policy.REVIEWER, [self.row])
+            policy.validate("unknown", [self.row])
+        with self.assertRaises(ValueError):
+            policy.validate(policy.REVIEWER, [dict(self.row, owned_by="other")])
 
     def test_unknown_or_missing_tariffs_never_start_a_session(self):
         for catalog in ([], [self.row, self.row]):
@@ -63,15 +56,6 @@ class ModelPolicy(unittest.TestCase):
             policy.preflight(policy.REVIEWER, request=b'{"service_tier":"priority"}')
         with self.assertRaises(ValueError):
             policy.preflight(policy.REVIEWER)
-        tier = {"price": 0, "cache": {"read": Decimal("0.02")},
-                "when": {"context": {"gt": 272000}}}
-        self.rates["input"]["overrides"] = [tier]
-        policy.validate(policy.REVIEWER, [self.row], short=True)
-        with self.assertRaises(ValueError):
-            policy.validate(policy.REVIEWER, [self.row])
-        tier["when"]["context"]["gt"] = 100000
-        with self.assertRaises(ValueError):
-            policy.validate(policy.REVIEWER, [self.row], short=True)
 
     def test_pending_rows_never_reach_model_and_split_keeps_original_indices(self):
         rows = [{"status": status} for status in ("ported", "unresolved", "already-covered")]
