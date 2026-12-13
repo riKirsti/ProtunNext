@@ -46,7 +46,7 @@ def qualify():
         if results[0][1] != "ok" or results[1][1] in {"ok", "pending"}:
             raise ValueError("Review control failed")
         print(f"{model} distinguished valid and irrelevant evidence.", flush=True)
-    key = os.environ.pop("OPENCODE_API_KEY")
+    key = os.environ["OPENCODE_API_KEY"]
     for model in (model_policy.WRITER, model_policy.ALTERNATE):
         with TemporaryDirectory() as folder:
             root = Path(folder)
@@ -58,11 +58,13 @@ def qualify():
             if "#[test]" not in source.read_text() or set(root.iterdir()) != {source}:
                 raise ValueError("Writer scope or test control failed")
             # Do not execute generated code on a runner with provider access.
+            destination = Path(os.environ["RUNNER_TEMP"]) / "writer-controls"
+            destination.mkdir(exist_ok=True)
+            (destination / (model + ".rs")).write_bytes(source.read_bytes())
             print(f"{model} produced a scoped Rust edit with tests.", flush=True)
 
 
 def main():
-    qualify()
     fixture = {"upstream": "Add an automatic retry after a temporary failure.",
                "candidate": "", "evidence": {},
                "rows": [[0, {"path": "retry.rs", "status": "unresolved"}]]}
@@ -70,6 +72,7 @@ def main():
     if review_upstream.verdicts(report, 1) != [[0, "pending"]]:
         raise ValueError("Reviewer did not preserve an unresolved requirement")
     print("Independent reviewer recognized the unresolved fixture.", flush=True)
+    qualify()
     key = os.environ.pop("OPENCODE_API_KEY", "")
     if not key:
         raise SystemExit("OpenCode smoke requires the repository inference key.")
