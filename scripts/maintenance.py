@@ -5,6 +5,7 @@ import datetime as dt
 import hashlib
 import importlib.util
 import json
+import model_policy
 import math
 import os
 from pathlib import Path
@@ -228,6 +229,9 @@ def propose():
                     continue
                 with checkout(Path(folder), stage):
                     notes = Path(".maintenance-notes.md")
+                    writer = {"performance": "opencode/" + model_policy.WRITER,
+                              "refactor": "opencode/" + model_policy.ALTERNATE,
+                              "cleanup": hosted.opencode_ci.MODEL}[stage]
                     ok = hosted.run_agent(key, f"""Review ProtunNext {version} at {report['commit']}.
 {PROMPTS[stage]}
 Write short findings to .maintenance-notes.md, including the scope, sources and
@@ -240,7 +244,7 @@ Trusted base AGENTS.md:
 
 Primary source excerpts:
 {research if stage == 'performance' else 'Use the repository checkout.'}
-""")
+""", writer)
                     if notes.is_file() and not notes.is_symlink() and notes.stat().st_size <= 12000:
                         text = notes.read_text(encoding="utf-8", errors="replace")
                         if not privacy_findings(text):

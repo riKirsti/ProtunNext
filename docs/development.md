@@ -75,25 +75,36 @@ before starting the next stage.
 
 The Sunday 01:00 UTC run checks for releases and resumes open work. Without
 a pending update no model is invoked. The reviewer comparison is manual only.
-Scheduled independent inference waits for a structurally complete proposal.
-A new proposal cannot qualify on its first pass. A separate read-only
-job examines the previous head and sends a text-only comparison to GPT-6 Luna
-with high reasoning. Each stateless request is limited to 225,000 encoded
-bytes and 24,000 output tokens to stay below the long-context price tier.
-Only numbered verdicts reach the writer. The merge job requires an
-independent pass on the exact head, the current main base and both verification
-workflows. A change to the proposal invalidates the previous review.
+The oldest pending release stays first. The writer gets the outstanding
+checks, the upstream diff and an inventory of new Rust, Kotlin and Swift
+tests extracted from Git. Claude Opus 5.5 writes the initial slice. Repeated
+heads or unchanged outstanding work alternate with GPT-6.2 Sol. A base
+refresh alone is not progress. Monthly performance proposals use Opus,
+refactoring uses Sol and cleanup uses the default model pinned in
+tools/opencode/package.json.
 
-For each ported or covered Rust, Kotlin or Swift row, include a nonempty
-`tests` list with entries like `tests/example.rs::test_name`. Exclusions require
-an `exclusion` category of `sample`, `platform`, `engine` or `test-harness`.
-A name check establishes that the function exists. The independent review
-checks relevance and CI compiles and exercises the applicable suites.
+GPT-6 Luna reviews completed rows even while other work remains pending.
+The upstream-advice artifact holds only hashes, verdict codes and retry
+state. A changed row, cited blob, upstream comparison or reviewer prompt
+invalidates its advisory result. The final gate always uses a fresh
+GPT-6.3 Astra review of the exact candidate on current main. Advice can
+never authorize publication. Each request stays within 225,000 encoded
+bytes and 24,000 output tokens. A different head requires new approval.
 
-Before inference, compare every listed text tariff tier to the fixed reference
-in `scripts/model_policy.py`. Prices are in USD per million tokens. Missing or
-over-budget tariffs block inference. These are unit price limits, not a total
-spend cap. The first-party catalog is checked separately for each session.
+For a file with new tests, add a behaviors object keyed by upstream test
+line ID (for example L24). Each decision contains a distinct reason and
+either a test from the row's tests list or an exclusion category. A mixed
+file needs individual decisions. Exclusions use sample, platform, engine
+or test-harness. Cite executed tests as path::function. The adoption CI
+job checks Rust host results and Android unit test XML. An ignored test,
+an unexecuted test or a Swift build alone cannot prove runtime coverage.
+When a regression is reproducible, verify failure before and success after
+the fix. Independent review assesses relevance, including the assertions.
+
+Model identity and catalog availability are checked for every session.
+Standard input and output rates are logged without a monetary ceiling.
+The manual maintenance smoke exercises role selection and evaluates
+synthetic Rust edits on a separate runner without inference credentials.
 Never publish prompts, session exports, API keys or raw model replies.
 
 A read-only Linux runner measures the reviewed head against the same base

@@ -90,3 +90,11 @@ class UpstreamMonitor(unittest.TestCase):
             self.assertEqual(upstream.check("test/repo", "fixture", NOW, call=api), update)
         self.assertEqual(len(api.calls), 1)
         self.assertIsNone(api.calls[0][1])
+
+    def test_newer_release_does_not_displace_open_adoption(self):
+        api = FakeGitHub()
+        pending = upstream.check("test/repo", "fixture", NOW, call=api)
+        issue = api.issues[0]
+        newer = issue["body"].replace("b" * 40, "c" * 40).replace(NEXT, f"v{MAJOR}.{MINOR}.{PATCH + 2}")
+        issues = [dict(issue, body=newer, number=3), issue]
+        self.assertEqual(upstream.pending_update(issues, {"tag": ADOPTED, "commit": pending["base"]}), pending)

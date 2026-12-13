@@ -47,7 +47,7 @@ def pending_update(issues, baseline):
         if match and version(match[2]) > version(baseline["tag"]):
             candidates.append((version(match[2]), issue["number"], match[2], match[1]))
     if candidates:
-        _, number, tag, sha = max(candidates)
+        _, number, tag, sha = min(candidates)
         return {"issue": number, "tag": tag, "commit": sha, "base": baseline["commit"]}
 
 

@@ -1,5 +1,6 @@
 """Check the per-file record for a proposed upstream release adoption."""
 
+from functools import lru_cache
 import json
 from pathlib import Path
 import re
@@ -56,7 +57,7 @@ def validate(record, previous, upstream, expected, before, after, modified):
         seen.add(path)
         status = row.get("status")
         if not isinstance(status, str) or status not in COMPLETE_STATUSES:
-            issues.append("upstream path has no completed disposition")
+            issues.append(f"{path} has no completed disposition")
             continue
         reason, refs = row.get("reason"), row.get("evidence")
         if not isinstance(reason, str) or not reason.strip() or not isinstance(refs, list) or not refs:
@@ -112,7 +113,9 @@ def problems(previous, upstream, expected, base, head=None):
     paths = tracked(head)
     issues = validate(record, previous, upstream, expected, tracked(base), paths, changes(base, head))
     if isinstance(record, dict) and isinstance(record.get("files"), list):
-        issues.extend(test_evidence(record["files"], head, paths))
+        rows = record["files"]
+        issues.extend(test_evidence(rows, head, paths))
+        issues.extend(behavior_issues(rows, added_tests(previous, upstream, tuple(sorted(expected)))))
     return issues
 
 
@@ -128,7 +131,8 @@ def test_evidence(rows, head, paths):
             continue
         for citation in tests:
             path, _, name = str(citation).partition("::")
-            if (path not in paths or not path.startswith(("src/", "tests/", "android/src/", "apple/"))
+            if (path not in paths or not ((path.startswith(("src/", "tests/")) and path.endswith(".rs"))
+                                     or (path.startswith("android/src/test/") and path.endswith(".kt")))
                     or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name)):
                 yield "untracked or malformed test citation"
                 continue
@@ -138,3 +142,67 @@ def test_evidence(rows, head, paths):
                              r"\s*(?:async\s+)?(?:fn|fun)\s+" + re.escape(name) + r"\s*\(",
                              files[path]):
                 yield f"{path} lacks cited test {name}"
+
+@lru_cache(maxsize=4)
+def added_tests(previous, upstream, paths):
+    """Extract obligations from trusted Git objects, never from the proposal."""
+    result = {}
+    for path in paths:
+        if not path.endswith((".rs", ".kt", ".swift")):
+            continue
+        diff = git("--literal-pathspecs", "diff", "--no-renames", "-U0", previous, upstream, "--", path)
+        if not diff or b"deleted file mode" in diff[:180]:
+            continue
+        lines = None
+        tests = {}
+        for line in diff.decode().splitlines():
+            if line.startswith("@@ "):
+                number = int(re.search(r"\+(\d+)", line)[1])
+            elif line.startswith("+") and not line.startswith("+++ "):
+                if re.match(r"\+\s*(?:#\[(?:\w+::)*test(?:\(.*\))?\]|@Test\b|func test\w+\()", line):
+                    if lines is None:
+                        lines = git("show", f"{upstream}:{path}").decode().splitlines()
+                    match = re.search(r"\b(?:fn|fun|func)\s+([^\n(]+)\(", "\n".join(lines[number-1:number+12]))
+                    name = match[1].strip().strip(chr(96)) if match else "test"
+                    tests[f"L{number}"] = name
+                number += 1
+        if tests:
+            result[path] = tests
+    return result
+
+
+def behavior_issues(rows, required):
+    reasons = set()
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("path"), str):
+            continue
+        path = row["path"]
+        expected = required.get(path, {})
+        decisions = row.get("behaviors", {})
+        if not isinstance(decisions, dict) or set(decisions) != set(expected):
+            yield f"{path} requires exact decisions for {len(expected)} added tests"
+            continue
+        if row.get("status") == "unresolved":
+            continue
+        rationale = row.get("reason")
+        if isinstance(rationale, str):
+            signature = " ".join(rationale.lower().split())
+            if signature in reasons:
+                yield f"{path} repeats another disposition rationale"
+            reasons.add(signature)
+        for key, name in expected.items():
+            item = decisions[key]
+            label = f"{path}:{key} {name}"
+            if not isinstance(item, dict) or not isinstance(item.get("reason"), str):
+                yield f"{label} needs a reason"
+                continue
+            reason = " ".join(item["reason"].lower().split())
+            if not reason or reason in reasons:
+                yield f"{label} needs a distinct behavior rationale"
+            reasons.add(reason)
+            if set(item) == {"reason", "exclusion"}:
+                if item["exclusion"] not in ("engine", "platform", "test-harness", "sample"):
+                    yield f"{label} has invalid exclusion"
+            elif (set(item) != {"reason", "test"} or row.get("status") == "not-applicable"
+                  or not isinstance(row.get("tests"), list) or item["test"] not in row["tests"]):
+                yield f"{label} needs a cited test or explicit exclusion"

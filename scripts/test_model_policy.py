@@ -1,5 +1,4 @@
 """Offline controls for model admission and independent review."""
-import copy
 from decimal import Decimal
 import unittest
 from unittest.mock import patch

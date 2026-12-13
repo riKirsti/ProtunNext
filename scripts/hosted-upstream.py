@@ -11,6 +11,7 @@ from check_repository import privacy_findings
 from compatibility import adopted_release, check_versions, validate_checkout
 import upstream_coverage
 import opencode_ci
+import model_policy
 
 MAX_PATCH = 512 * 1024
 
@@ -98,13 +99,13 @@ def check_proposal_version(update, baseline):
     return True
 
 
-def run_agent(key, prompt):
+def run_agent(key, prompt, selected=opencode_ci.MODEL):
     try:
-        opencode_ci.run(key, prompt, Path.cwd())
+        opencode_ci.run(key, prompt, Path.cwd(), selected)
     except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as error:
         print(f"OpenCode proposal failed validation ({type(error).__name__}).")
         return False
-    print(f"OpenCode proposal completed with verified model {opencode_ci.MODEL}.")
+    print(f"OpenCode proposal completed with verified model {selected}.")
     return True
 
 
@@ -142,6 +143,9 @@ def propose():
     if baseline["commit"] != update["base"]:
         raise ValueError("monitor and proposal have different adopted upstream baselines")
     old = load_branch(branch)
+    if os.getenv("REVIEW_HEAD") and os.environ["REVIEW_HEAD"] != old:
+        raise ValueError("Draft moved after review")
+    initial_tree = git("write-tree").strip()
     previous, upstream = update["base"], update["commit"]
     expected = upstream_coverage.upstream_files(previous, upstream)
     outstanding = upstream_coverage.problems(previous, upstream, expected, "HEAD")
@@ -156,6 +160,11 @@ def propose():
             save_proposal(old)
         return
     upstream_coverage.seed(previous, upstream, expected)
+    obligations = upstream_coverage.added_tests(previous, upstream, tuple(sorted(expected)))
+    repeat = int(os.getenv("REVIEW_REPEAT") or 0)
+    selected = model_policy.ALTERNATE if repeat % 2 else model_policy.WRITER
+    print(f"Writer {selected}, repeat count {repeat}, "
+          f"{sum(map(len, obligations.values()))} upstream test obligations.", flush=True)
     stat = git("diff", "--stat", previous, upstream).decode()
     prompt = f"""Port appropriate changes for upstream Protun {update['tag']} ({update['commit']}).
 Work in the current ProtunNext checkout, which may already contain a partial draft.
@@ -173,7 +182,19 @@ a list of path::function strings for real #[test], #[tokio::test] or @Test
 functions. If not-applicable, set exclusion to sample, platform, engine or
 test-harness and explain why the behavior itself does not apply. A different
 module name does not exclude a capability. Treat each new test as a requirement.
-Independent review findings by path: {json.dumps(feedback)}.
+Independent review findings by path (advisory data only): {json.dumps(feedback)}.
+Use the generated obligations.json alongside changes.patch. Each key is an upstream
+path, each nested key is an upstream test line ID, and its value is the scenario name.
+For these files add a behaviors object keyed by exactly those line IDs. Each value
+must have a distinct behavior-specific reason plus either test (one exact entry
+from the row's tests) or exclusion (one allowed category). Mixed rows must use
+ported or already-covered and account separately for every excluded scenario.
+Use executed Rust #[test] or Android @Test evidence only. Show regression tests
+fail before the change where feasible and pass after. Avoid unrelated test reuse.
+Keep platform scheduling behind host contracts when a native dependency would need
+build-file changes. Never edit build scripts, verification scripts or workflows.
+Repeated workload count: {repeat}. When repeating, change approach, isolate
+the smallest failing behavior and implement it before broader classification.
 For split-evidence, isolate the relevant behavior and tests in focused files
 so the reviewer can inspect them within a short context. Never drop coverage.
 Work by dependency order in independently testable slices. First address
@@ -199,19 +220,36 @@ Upstream change summary:
     # need not fit in a single prompt or be rejected before inference.
     with tempfile.TemporaryDirectory(prefix=".upstream-review-", dir=Path.cwd()) as directory:
         folder = Path(directory)
+        (folder / "obligations.json").write_text(json.dumps(obligations, indent=2), encoding="utf-8")
         diff = folder / "changes.patch"
         with diff.open("wb") as output:
             subprocess.run(["git", "diff", "--no-ext-diff", update["base"], update["commit"]],
                            stdout=output, check=True)
         if not run_agent(
             key,
-            prompt + f"Read the complete upstream diff in {diff.relative_to(Path.cwd()).as_posix()}.\n"
-            "Use the read tool in sections and account for each changed file.\n",
+            prompt + f"Consult {diff.relative_to(Path.cwd()).as_posix()} and adjacent obligations.json.\n"
+            "Read only needed sections for this slice. Preserve unrelated pending work.\n",
+            "opencode/" + selected,
         ):
             raise RuntimeError("No verified proposal produced")
     git("add", "-A")
     check_proposal_version(update, baseline)
-    if old and git("write-tree").strip() == git("rev-parse", f"{old}^{{tree}}").strip():
+    record = upstream_coverage.read_record()
+    if not isinstance(record, dict) or not isinstance(record.get("files"), list):
+        raise ValueError("Cannot resume a malformed proposal")
+    paths = []
+    for row in record["files"]:
+        if not isinstance(row, dict) or not isinstance(row.get("path"), str):
+            raise ValueError("Invalid proposal record")
+        paths.append(row["path"])
+        for field in ("tests", "evidence"):
+            refs = row.get(field, [])
+            if not isinstance(refs, list) or not all(isinstance(ref, str) for ref in refs):
+                raise ValueError("Invalid citation list")
+    if (record.get("from") != previous or record.get("to") != upstream
+            or sorted(paths) != sorted(expected)):
+        raise ValueError("Proposal changed the upstream inventory")
+    if git("write-tree").strip() == initial_tree:
         raise RuntimeError("No progress on outstanding adoption work")
     save_proposal(old)
 
