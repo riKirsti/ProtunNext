@@ -21,6 +21,9 @@ fn normalize<T: Copy + Ord>(ranges: &mut Vec<(T, T)>) {
 }
 
 fn contains<T: Copy + Ord>(ranges: &[(T, T)], ip: T) -> bool {
+    if let &[(start, end)] = ranges {
+        return start <= ip && ip <= end;
+    }
     let index = ranges.partition_point(|&(_, end)| end < ip);
     ranges.get(index).is_some_and(|&(start, _)| start <= ip)
 }
