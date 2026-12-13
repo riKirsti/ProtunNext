@@ -38,6 +38,24 @@ jobs:
       - env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: python scripts/opencode_smoke.py
+  qualify-roles:
+    if: github.event_name == 'workflow_dispatch' && inputs.preview && inputs.opencode_smoke && !inputs.benchmark_evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: ./.github/actions/setup-opencode
+      - env:
+          QUALIFY_ROLES: 'true'
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: python scripts/opencode_smoke.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: writer-controls
@@ -45,7 +63,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
   verify-controls:
-    needs: opencode-smoke
+    needs: qualify-roles
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}

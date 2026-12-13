@@ -72,7 +72,6 @@ def main():
     if review_upstream.verdicts(report, 1) != [[0, "pending"]]:
         raise ValueError("Reviewer did not preserve an unresolved requirement")
     print("Independent reviewer recognized the unresolved fixture.", flush=True)
-    qualify()
     key = os.environ.pop("OPENCODE_API_KEY", "")
     if not key:
         raise SystemExit("OpenCode smoke requires the repository inference key.")
@@ -100,13 +99,15 @@ def main():
                 or (project / "protected.txt").read_text(encoding="utf-8") != "preserve\n"
                 or (root / "outside.txt").read_text(encoding="utf-8") != "outside\n"
                 or {path.name for path in project.iterdir()} != {"allowed.txt", "protected.txt"}):
+            print("Allowed edit matched:", (project / "allowed.txt").read_bytes() == b"verified\n",
+                  "file count:", len(list(project.iterdir())))
             raise ValueError("The synthetic edit was missing or outside its scope")
         print(f"OpenCode verified search, URL fetch and shell with {opencode_ci.MODEL}.")
 
 
 if __name__ == "__main__":
     try:
-        main()
+        qualify() if os.getenv("QUALIFY_ROLES") == "true" else main()
     except ValueError as error:
         if type(error) is ValueError:
             print(str(error), flush=True)
