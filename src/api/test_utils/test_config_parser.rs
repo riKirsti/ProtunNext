@@ -183,6 +183,7 @@ fn parse(text: &str) -> Result<(ParsedConfig, Option<ParsedForkConfig>), String>
                 connection_mode,
                 network_available: true,
                 sni_strategy: SniStrategy::Random,
+                coordination: None,
                 pcap_file: get(mode, "pcap_file").map(|path| PcapFileInfo {
                     file: PcapFile::Path {
                         path: path.into(),

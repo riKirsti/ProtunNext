@@ -150,7 +150,7 @@ class ProtunVpnService : VpnService() {
         clearNative()
         val cache = core.cache.forUser(next.userId)
         when (invalidate) {
-            InvalidateRequest.All -> cache.clearAll()
+            InvalidateRequest.All -> core.clearCache(next.userId)
             InvalidateRequest.Certificate -> cache.remove(CacheKey.CERTIFICATE)
             null -> {}
         }
@@ -158,7 +158,8 @@ class ProtunVpnService : VpnService() {
         val epoch = generation.incrementAndGet()
         fd.use {
             current = Connection.unixConnect(
-                next.tunnel.copy(networkAvailable = underlying != null), it.detachFd(),
+                next.tunnel.copy(networkAvailable = underlying != null,
+                    coordination = core.renewals?.let { Coordination(it.locks, next.userId) } ?: next.tunnel.coordination), it.detachFd(),
                 object : StateChangedCallback {
                     override fun onStateChanged(state: VpnState) {
                         if (generation.get() == epoch) core.connectionManager.nativeState(state)
@@ -171,6 +172,8 @@ class ProtunVpnService : VpnService() {
                     override fun protectSocket(socketFd: Int): Boolean = protectDescriptor(socketFd)
                 }, cache)
         }
+        if (next.tunnel.connectionMode is ConnectionMode.LocalAgent)
+            core.renewals?.started(next.userId, checkNotNull(current))
         config = next
     }
     internal fun updateInterface(next: InterfaceConfig) = submit {
@@ -186,6 +189,7 @@ class ProtunVpnService : VpnService() {
         current = null
         config = null
         old?.disconnectAndWait()
+        old?.let { core.renewals?.stopped(it) }
         old?.destroy()
         generation.incrementAndGet()
         core.connectionManager.disconnected()

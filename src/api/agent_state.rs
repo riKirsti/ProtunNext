@@ -255,6 +255,35 @@ pub fn settings(
 mod tests {
     use super::*;
     #[test]
+    fn selected_exit_reaches_agent_settings() {
+        let request = AgentState::default().info.settings;
+        assert_eq!(
+            settings(&request, Some("exit-a".into())).label.as_deref(),
+            Some("exit-a")
+        );
+        assert!(settings(&request, None).label.is_none());
+    }
+
+    #[test]
+    fn user_jails_are_mapped_to_actionable_reasons() {
+        use ToHandleJail::*;
+        for (value, reason) in [
+            (Require2FA("a".into()), WaitJailReason::Need2FA),
+            (PolicyViolation1("a".into()), WaitJailReason::LowPlan),
+            (PolicyViolation2("a".into()), WaitJailReason::PendingInvoice),
+            (
+                PlusSessionOverLimit("a".into()),
+                WaitJailReason::SessionOverLimit,
+            ),
+            (DisabledUser("a".into()), WaitJailReason::DisabledUser),
+            (BadUserBehavior("a".into()), WaitJailReason::BadUserBehavior),
+        ] {
+            let mapped = jail(Jail::ToHandle(value));
+            assert_eq!(mapped.reason, reason);
+        }
+    }
+
+    #[test]
     fn settings_are_server_observed_and_jails_gate_connected_state() {
         let mut state = AgentState::default();
         assert_eq!(state.info.settings.port_forwarding, None);

@@ -20,6 +20,7 @@ data class Dependencies(
     val cacheCipher: PersistentCacheCipher? = null,
     val logger: ClientLogger? = null,
     val logLevel: LogLevel = LogLevel.INFO,
+    val renewalOptions: RenewalOptions? = null,
 )
 
 /** Initialize once from Application.onCreate, including a system-restored process. */
@@ -27,7 +28,8 @@ class ProtunNextCore private constructor(context: Context, internal val dependen
     private val context = context.applicationContext
     internal val cache = CacheStore(this.context, dependencies.cacheCipher)
     val connectionManager = ConnectionManager(this.context)
-    fun clearCache(userId: String) = cache.forUser(userId).clearAll()
+    val renewals = dependencies.renewalOptions?.let { Renewals(this.context, cache, it) }
+    fun clearCache(userId: String) = renewals?.clear(userId) ?: cache.forUser(userId).clearAll()
     fun clearCertificate(userId: String) = cache.forUser(userId).remove(CacheKey.CERTIFICATE)
     companion object {
         @Volatile internal var instance: ProtunNextCore? = null

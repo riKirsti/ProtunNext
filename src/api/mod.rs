@@ -1,6 +1,4 @@
-//! v3.0.5-facing contracts. Protocol work stays in the independent packet engine.
-//! API names/field shapes are compatibility requirements from Proton's GPL-3.0
-//! source at a498c38ae6ffb0e68e7190b2831ef985d73fa6da, not imported execution code.
+//! Host contracts and account management for the independent packet engine.
 #[cfg(feature = "local-agent")]
 pub mod account;
 #[cfg(feature = "local-agent")]
@@ -13,8 +11,13 @@ pub mod cache;
 pub mod capture;
 #[cfg(any(unix, windows))]
 pub(crate) mod capture_worker;
+#[cfg(feature = "local-agent")]
+pub mod cert_refresh;
+pub mod coordination;
 #[cfg(feature = "control-plane")]
 mod fragments;
+#[cfg(feature = "local-agent")]
+pub(crate) mod host;
 #[cfg(feature = "control-plane")]
 pub mod internal;
 pub mod keys;
@@ -28,7 +31,7 @@ pub mod test_utils;
 pub mod types;
 pub mod connection {
     #[cfg(any(unix, windows))]
-    pub use super::supervisor::Connection;
+    pub use super::supervisor::{Connection, LocalServiceDns};
     pub use super::types::*;
 }
 #[cfg(unix)]
@@ -44,6 +47,7 @@ pub mod state {
 pub mod events {
     pub use super::types::{
         ApiEndpoint, CaptureStopReason, ErrorEvent, Event, LocalAgentSettingType,
+        PvpnClientLocalServiceKind,
     };
 }
 pub mod local_agent {

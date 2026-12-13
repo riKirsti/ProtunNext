@@ -20,6 +20,9 @@ impl Identity {
         if let Some(pem) = cache::load(cache, CacheKey::PrivateKey)? {
             return Self::from_pem(&pem);
         }
+        Self::generate(cache)
+    }
+    pub(crate) fn generate(cache: &dyn PersistentCache) -> Result<Self> {
         let mut seed = Zeroizing::new([0u8; 32]);
         getrandom::fill(seed.as_mut()).map_err(|e| Error::Protocol(e.to_string()))?;
         let identity = Self {

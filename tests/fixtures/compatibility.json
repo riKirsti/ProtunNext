@@ -1,12 +1,12 @@
 {
   "upstream": {
     "repository": "https://github.com/ProtonVPN/protun",
-    "tag": "v3.0.5",
-    "commit": "a498c38ae6ffb0e68e7190b2831ef985d73fa6da"
+    "tag": "v4.0.1",
+    "commit": "4bdad7ae99b4f9247e944744857d7192f4abeebf"
   },
   "scope": "Coverage index, not proof of execution or live acceptance. Status remains in src/requirements.json.",
   "contracts": "tests/contracts/api.rs",
-  "contracts_sha256": "279f77512f01d7f935c5bb450f07c89e6f069cd1c1308b6444bb9cfe05b8db72",
+  "contracts_sha256": "6eae33fd220a43f844b98848613513e0c43234ab311ee5a6f904e10437b00549",
   "groups": [
     {
       "requirements": ["wg-session", "key-generation"],
@@ -47,6 +47,11 @@
       "requirements": ["performance-evidence"],
       "implementation": ["src/engine.rs", "src/engine/reactor.rs", "src/engine/offline.rs", "src/engine/packets.rs", "src/engine/policy.rs", "src/packet.rs", "src/linux_batch.rs", "src/tun_coalesce.rs", "src/tls_unbuffered.rs", "src/tls_buffered.rs"],
       "checks": ["tests/steady_state.rs", "benches/packet_path.rs", "scripts/measure-baseline.py", "scripts/security/check_codegen.py", ".github/workflows/security.yml"]
+    },
+    {
+      "requirements": ["offline-certificate-renewal", "restricted-local-service"],
+      "implementation": ["src/api/cert_refresh.rs", "src/api/coordination.rs", "src/api/supervisor/services.rs", "src/api/supervisor/services/portal.rs", "android/src/main/java/io/github/rikirsti/protunnext/android/Renewals.kt"],
+      "checks": ["src/api/cert_refresh.rs", "src/api/coordination.rs", "src/api/supervisor/services.rs", "src/api/supervisor/services/portal.rs", "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt"]
     }
   ],
   "extensions": [

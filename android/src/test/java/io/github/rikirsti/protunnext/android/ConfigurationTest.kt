@@ -10,7 +10,7 @@ class ConfigurationTest {
         AndroidConnectionConfig(user, InitialConnectionConfig(emptyList(), false, null,
             ConnectionMode.LocalAgent("public test agent", "windows-vpn@4.1.0",
                 LocalAgentSettings(null, null, null, null, null, null), environment, null),
-            SniStrategy.RANDOM), InterfaceConfig(ipv6 = true))
+            SniStrategy.RANDOM, null), InterfaceConfig(ipv6 = true))
     @Test fun accountBoundaryAndEnvironmentChangesForceNewNativeSession() {
         val current = config()
         assertTrue(canUpdate(current, config(), null))

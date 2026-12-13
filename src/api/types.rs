@@ -76,6 +76,7 @@ pub struct InitialConnectionConfig {
     pub pcap_file: Option<PcapFileInfo>,
     pub connection_mode: ConnectionMode,
     pub sni_strategy: SniStrategy,
+    pub coordination: Option<super::coordination::Coordination>,
 }
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
@@ -370,6 +371,12 @@ pub enum DisconnectReason {
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum Event {
+    LocalServiceAuthorizationRequested {
+        request_id: u64,
+        service: PvpnClientLocalServiceKind,
+        peer_ip: IpAddress,
+        peer_port: u16,
+    },
     ConnectionStats {
         mono_timestamp_ms: i64,
         received_bytes: u64,
@@ -454,6 +461,55 @@ impl From<&LocalAgentSettings> for crate::control::AgentSettings {
             port_forwarding: s.port_forwarding,
             random_nat: s.random_nat,
             circumvention_routing: s.circumvention_routing,
+        }
+    }
+}
+
+impl From<IpAddr> for IpAddress {
+    fn from(ip: IpAddr) -> Self {
+        Self(ip)
+    }
+}
+impl From<IpAddress> for IpAddr {
+    fn from(ip: IpAddress) -> Self {
+        ip.0
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
+pub enum PvpnClientLocalServiceKind {
+    OutOfTunnelProxy,
+}
+
+#[cfg(test)]
+mod key_and_address_tests {
+    use super::*;
+    #[test]
+    fn wrong_length_key_fails() {
+        for len in 0..=64 {
+            assert_eq!(
+                WgClientPrivateKey::try_from(vec![1; len]).is_ok(),
+                len == 32
+            );
+            assert_eq!(WgPeerPublicKey::try_from(vec![1; len]).is_ok(), len == 32);
+        }
+    }
+    #[test]
+    fn server_ip_that_is_not_an_ip_fails() {
+        for text in [
+            "vpn.example.test",
+            "",
+            " 192.0.2.1",
+            "192.0.2.1:51820",
+            "192.0.2.256",
+            "[2001:db8::1]",
+        ] {
+            assert!(IpAddress::try_from(text.to_owned()).is_err());
+        }
+        for addr in ["192.0.2.1", "2001:db8::1"] {
+            let ip: IpAddr = addr.parse().unwrap();
+            assert_eq!(IpAddr::from(IpAddress::from(ip)), ip);
         }
     }
 }

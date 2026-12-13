@@ -19,6 +19,7 @@ android {
     }
 }
 dependencies {
+    api("androidx.work:work-runtime-ktx:2.9.1")
     api("net.java.dev.jna:jna:5.16.0@aar")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     testImplementation("junit:junit:4.13.2")

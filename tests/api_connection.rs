@@ -103,6 +103,7 @@ fn compatibility_supervisor_handshakes_without_tun_retains_peer_and_recovers_net
                 wg_private_key: Some(WgClientPrivateKey([7; 32])),
             },
             sni_strategy: SniStrategy::Random,
+            coordination: None,
         },
         None,
         Box::new(move |state| {
@@ -355,6 +356,7 @@ fn managed_capture_lifecycle_timing() {
                     wg_private_key: Some(WgClientPrivateKey([7; 32])),
                 },
                 sni_strategy: SniStrategy::Random,
+                coordination: None,
             },
             None,
             Box::new(move |state| {
@@ -473,6 +475,7 @@ fn handshake_without_decrypted_data_fails_over_to_a_working_data_path() {
                 wg_private_key: Some(WgClientPrivateKey([7; 32])),
             },
             sni_strategy: SniStrategy::Random,
+            coordination: None,
         },
         None,
         Box::new(move |state| {
@@ -513,6 +516,7 @@ fn disconnect_callback_can_reenter_shutdown_while_another_thread_joins() {
                 wg_private_key: Some(WgClientPrivateKey([7; 32])),
             },
             sni_strategy: SniStrategy::Random,
+            coordination: None,
         },
         None,
         Box::new(move |state: VpnState| {
@@ -536,4 +540,85 @@ fn disconnect_callback_can_reenter_shutdown_while_another_thread_joins() {
     wait.recv_timeout(Duration::from_secs(2))
         .expect("callback shutdown deadlocked with join mutex");
     thread.join().unwrap();
+}
+
+#[test]
+fn offline_peer_update_switch_and_shutdown_use_protected_sockets() {
+    let listener = UdpSocket::bind("127.0.0.1:0").unwrap();
+    listener
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let addr = listener.local_addr().unwrap();
+    let mut peer = PeerInfo {
+        peer_id: "updated".into(),
+        server_ip: IpAddress(addr.ip()),
+        server_public_key: WgPeerPublicKey(Session::public_key([9; 32])),
+        udp_ports: vec![addr.port()],
+        tcp_ports: vec![],
+        tls_ports: vec![],
+        priority: 0,
+        exit_label: None,
+        server_name: None,
+    };
+    let mut other = peer.clone();
+    other.peer_id = "later".into();
+    other.priority = 5;
+    let spare = UdpSocket::bind("127.0.0.1:0").unwrap();
+    other.udp_ports = vec![spare.local_addr().unwrap().port()];
+    let count = Arc::new(AtomicUsize::new(0));
+    let protected = count.clone();
+    let (tx, rx) = mpsc::channel();
+    let connection = Connection::unix_connect(
+        InitialConnectionConfig {
+            peers: vec![other.clone()],
+            network_available: false,
+            pcap_file: None,
+            connection_mode: ConnectionMode::NoLocalAgent {
+                wg_private_key: None,
+            },
+            sni_strategy: SniStrategy::Random,
+            coordination: None,
+        },
+        None,
+        Box::new(move |state| {
+            let _ = tx.send(state);
+        }),
+        Box::new(|_| {}),
+        Some(Box::new(move |_| {
+            protected.fetch_add(1, Ordering::SeqCst);
+            true
+        })),
+        Box::new(MemoryCache::default()),
+    );
+    wait_for(&rx, |s| {
+        matches!(s.connection_state, ConnectionState::Connecting { .. })
+    });
+    assert_eq!(count.load(Ordering::SeqCst), 0);
+    peer.priority = -1;
+    connection.update_peers(vec![other, peer]);
+    let directory = capture_test_dir();
+    let path = directory.path().join("handshake.pcap");
+    connection.start_packet_capture(PcapFileInfo {
+        file: PcapFile::Path {
+            path: path.to_string_lossy().into_owned(),
+            mode: FileWriteMode::Overwrite,
+        },
+        max_bytes: None,
+    });
+    let mut packet = [0u8; 2048];
+    for (i, event) in [ConnectivityEvent::Up, ConnectivityEvent::NetworkSwitch]
+        .into_iter()
+        .enumerate()
+    {
+        connection.on_connectivity_change(event);
+        let n = listener.recv(&mut packet).unwrap();
+        assert_eq!(n, 148);
+        assert_eq!(&packet[..4], &[1, 0, 0, 0]);
+        assert!(count.load(Ordering::SeqCst) > i);
+    }
+    connection.disconnect_and_wait();
+    connection.request_stats();
+    connection.on_connectivity_change(ConnectivityEvent::Up);
+    connection.disconnect_and_wait();
+    assert!(std::fs::metadata(path).unwrap().len() > 24);
 }
