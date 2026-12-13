@@ -6,6 +6,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RenewalTest {
+    @Test fun activeAccountAloneReceivesCommands() {
+        for (owner in listOf(null, "b")) {
+            assertEquals(Delivery.BACKGROUND, delivery(owner, "a", false, true))
+            assertEquals(Delivery.BACKGROUND, delivery(owner, "a", false, false))
+        }
+        assertEquals(Delivery.SELECTOR, delivery("a", "a", false, true))
+        assertEquals(Delivery.INVALIDATE, delivery("a", "a", false, false))
+        assertEquals(Delivery.DEFER, delivery("a", "a", true, false))
+    }
+
     @Test fun manualAndWorkerResultsDriveOneQueue() {
         for (worker in listOf(false, true)) {
             for (selector in listOf(false, true)) {

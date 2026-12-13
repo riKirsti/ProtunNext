@@ -354,4 +354,52 @@ mod tests {
             }
         }
     }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn configured_resolver_is_reused_and_rejects_unrelated_replies() {
+        use hickory_proto::rr::{Record, rdata::A};
+        let server = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let addr = server.local_addr().unwrap();
+        let portal = Portal {
+            gate: Gate {
+                sender: mpsc::channel().0,
+                services: Arc::new(Services::default()),
+            },
+            protector: Some(Arc::new(|_| true)),
+        };
+        let host = "login.example.test";
+        assert!(portal.resolve(host).await.is_err());
+        portal.gate.services.0.lock().unwrap().dns = Some(super::super::LocalServiceDns {
+            ip: addr.ip().into(),
+            port: addr.port(),
+        });
+        for mismatch in [false, true, false] {
+            let reply = async {
+                let mut buf = [0; 512];
+                let (n, peer) = server.recv_from(&mut buf).await.unwrap();
+                let mut q = Message::from_vec(&buf[..n]).unwrap();
+                assert_eq!(q.queries[0].name.to_string(), "login.example.test.");
+                q.metadata.message_type = MessageType::Response;
+                if mismatch {
+                    q.metadata.id ^= 1
+                }
+                q.answers.push(Record::from_rdata(
+                    q.queries[0].name.clone(),
+                    1,
+                    RData::A(A(std::net::Ipv4Addr::LOCALHOST)),
+                ));
+                server.send_to(&q.to_vec().unwrap(), peer).await.unwrap();
+            };
+            let (answer, _) = timeout(Duration::from_secs(3), async {
+                tokio::join!(portal.resolve(host), reply)
+            })
+            .await
+            .unwrap();
+            if mismatch {
+                assert!(answer.is_err())
+            } else {
+                assert_eq!(answer.unwrap(), addr.ip())
+            }
+        }
+    }
 }

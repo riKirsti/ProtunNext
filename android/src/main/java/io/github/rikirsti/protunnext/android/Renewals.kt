@@ -15,6 +15,15 @@ data class RenewalOptions(
     val scheduler: (() -> WorkManager)? = null,
 )
 
+internal enum class Delivery { BACKGROUND, SELECTOR, INVALIDATE, DEFER }
+
+internal fun delivery(activeId: String?, id: String, scheduled: Boolean, selector: Boolean) = when {
+    activeId != id -> Delivery.BACKGROUND
+    selector -> Delivery.SELECTOR
+    scheduled -> Delivery.DEFER
+    else -> Delivery.INVALIDATE
+}
+
 internal enum class Action { KEEP, REPLACE, CANCEL, NONE, LOGIN }
 internal data class Plan(val action: Action, val time: ULong? = null)
 
@@ -116,11 +125,14 @@ class Renewals internal constructor(
         withContext(Dispatchers.IO) {
             val epoch = generation(id)
             synchronized(this@Renewals) {
-                active?.takeIf { it.first == id }?.second?.let { live ->
-                    if (selector != null) live.provideApiForkSelector(selector)
-                    else if (!scheduled) live.invalidateCertificate()
-                    return@withContext Renewal.SkippedConnectionActive
+                val owner = active
+                val route = delivery(owner?.first, id, scheduled, selector != null)
+                when (route) {
+                    Delivery.SELECTOR -> checkNotNull(owner).second.provideApiForkSelector(checkNotNull(selector))
+                    Delivery.INVALIDATE -> checkNotNull(owner).second.invalidateCertificate()
+                    else -> Unit
                 }
+                if (route != Delivery.BACKGROUND) return@withContext Renewal.SkippedConnectionActive
             }
             val store = cache.forUser(id)
             val result = when {

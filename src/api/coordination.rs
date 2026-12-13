@@ -12,15 +12,32 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Debug)]
+/// A host can supply an OS-specific lease. Its lifetime is the exclusion interval.
+pub trait LockGuard: Send {}
+impl LockGuard for File {}
+pub type Lease = Box<dyn LockGuard>;
+
+pub trait CoordinationBackend: Send + Sync {
+    /// Return immediately, with no guard if another owner holds this name.
+    fn try_lock(&self, name: &str) -> io::Result<Option<Lease>>;
+}
+
+struct Directory(PathBuf);
+
 #[cfg_attr(feature = "uniffi", derive(uniffi::Object))]
-pub struct Coordinator(PathBuf);
+pub struct Coordinator(Arc<dyn CoordinationBackend>);
+
+impl Coordinator {
+    pub fn with_backend(backend: Arc<dyn CoordinationBackend>) -> Arc<Self> {
+        Arc::new(Self(backend))
+    }
+}
 
 #[cfg_attr(feature = "uniffi", uniffi::export)]
 impl Coordinator {
     #[cfg_attr(feature = "uniffi", uniffi::constructor)]
     pub fn file_based(dir: String) -> Arc<Self> {
-        Arc::new(Self(dir.into()))
+        Self::with_backend(Arc::new(Directory(dir.into())))
     }
 }
 
@@ -43,21 +60,10 @@ enum Role {
     Writer,
 }
 
-impl Coordination {
-    fn path(&self, role: Role) -> PathBuf {
-        let ext = match role {
-            Role::Active => "active",
-            Role::Writer => "writer",
-        };
-        self.coordinator.0.join(format!(
-            "pn-{:x}.{ext}",
-            Sha256::digest(self.user_id.as_bytes())
-        ))
-    }
-
-    fn claim(&self, role: Role) -> io::Result<Option<File>> {
-        fs::create_dir_all(&self.coordinator.0)?;
-        let path = self.path(role);
+impl CoordinationBackend for Directory {
+    fn try_lock(&self, name: &str) -> io::Result<Option<Lease>> {
+        fs::create_dir_all(&self.0)?;
+        let path = self.0.join(name);
         let file = File::options()
             .create(true)
             .truncate(false)
@@ -66,13 +72,26 @@ impl Coordination {
             .open(&path)
             .or_else(|_| File::open(&path))?;
         match file.try_lock() {
-            Ok(()) => Ok(Some(file)),
+            Ok(()) => Ok(Some(Box::new(file))),
             Err(fs::TryLockError::WouldBlock) => Ok(None),
             Err(fs::TryLockError::Error(e)) => Err(e),
         }
     }
+}
+impl Coordination {
+    fn name(&self, role: Role) -> String {
+        let ext = match role {
+            Role::Active => "active",
+            Role::Writer => "writer",
+        };
+        format!("pn-{:x}.{ext}", Sha256::digest(self.user_id.as_bytes()))
+    }
 
-    fn wait(&self, role: Role, budget: Duration, stop: &AtomicBool) -> io::Result<Option<File>> {
+    fn claim(&self, role: Role) -> io::Result<Option<Lease>> {
+        self.coordinator.0.try_lock(&self.name(role))
+    }
+
+    fn wait(&self, role: Role, budget: Duration, stop: &AtomicBool) -> io::Result<Option<Lease>> {
         let end = Instant::now() + budget;
         while !stop.load(Ordering::Acquire) {
             if let Some(lease) = self.claim(role)? {
@@ -87,7 +106,7 @@ impl Coordination {
         Ok(None)
     }
 
-    pub(super) fn enter_connection(&self, stop: &AtomicBool) -> Option<File> {
+    pub(super) fn enter_connection(&self, stop: &AtomicBool) -> Option<Lease> {
         let marker = self
             .wait(Role::Active, Duration::from_secs(1), stop)
             .ok()??;
@@ -101,7 +120,7 @@ impl Coordination {
     }
 
     #[cfg(feature = "local-agent")]
-    pub(super) fn write_slot(&self) -> io::Result<File> {
+    pub(super) fn write_slot(&self) -> io::Result<Lease> {
         self.wait(
             Role::Writer,
             Duration::from_secs(160),
@@ -140,7 +159,7 @@ mod tests {
         let a = account(dir.path(), "../private");
         let b = account(dir.path(), "isolated");
         for role in [Role::Active, Role::Writer] {
-            let path = a.path(role);
+            let path = dir.path().join(a.name(role));
             assert_eq!(path.parent().unwrap(), dir.path());
             assert!(
                 !path
@@ -150,7 +169,11 @@ mod tests {
                     .unwrap()
                     .contains("private")
             );
-            assert_eq!(path, account(dir.path(), "../private").path(role));
+            assert_eq!(
+                path,
+                dir.path()
+                    .join(account(dir.path(), "../private").name(role))
+            );
             let held = a.claim(role).unwrap().unwrap();
             assert!(a.claim(role).unwrap().is_none());
             assert!(b.claim(role).unwrap().is_some());
@@ -211,7 +234,7 @@ mod tests {
         assert!(start.elapsed() >= Duration::from_millis(500));
         assert!(start.elapsed() < Duration::from_secs(3));
         assert!(a.enter_connection(&AtomicBool::new(false)).is_none());
-        let bad = account(&a.path(Role::Writer), "bad");
+        let bad = account(&dir.path().join(a.name(Role::Writer)), "bad");
         assert!(bad.claim(Role::Active).is_err());
         assert!(bad.enter_connection(&AtomicBool::new(false)).is_none());
     }
@@ -221,7 +244,7 @@ mod tests {
         if let Some(path) = std::env::var_os(VAR) {
             let a = account(std::path::Path::new(&path), "child");
             let _hold = a.claim(Role::Active).unwrap().unwrap();
-            fs::write(a.coordinator.0.join("ready"), []).unwrap();
+            fs::write(PathBuf::from(path).join("ready"), []).unwrap();
             std::thread::sleep(Duration::from_secs(8));
             return;
         }

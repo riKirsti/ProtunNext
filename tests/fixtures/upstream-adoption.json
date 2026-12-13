@@ -49,7 +49,7 @@
     {
       "path": "src/api/coordination.rs",
       "status": "ported",
-      "reason": "Expose per-account coordination using platform file handles.",
+      "reason": "Expose per-account coordination with OS leases or a supplied host backend.",
       "evidence": [
         "src/api/coordination.rs"
       ],
@@ -216,8 +216,8 @@
           "test": "tests/api_connection.rs::compatibility_supervisor_handshakes_without_tun_retains_peer_and_recovers_network"
         },
         "L781": {
-          "reason": "observe the resolver from the host listener side",
-          "test": "src/api/supervisor/services.rs::dns_is_connection_scoped"
+          "reason": "Validate configured DNS reuse and rejection of unrelated replies on the virtual listener.",
+          "test": "src/api/supervisor/services/portal.rs::configured_resolver_is_reused_and_rejects_unrelated_replies"
         },
         "L797": {
           "reason": "require matching service, address and port in the authorization event",
@@ -237,7 +237,7 @@
         "tests/api_connection.rs::compatibility_supervisor_handshakes_without_tun_retains_peer_and_recovers_network",
         "tests/api_connection.rs::managed_capture_lifecycle_timing",
         "tests/capture_controls.rs::capture_append_overwrite_limits_and_stop_events_use_real_files",
-        "src/api/supervisor/services.rs::dns_is_connection_scoped",
+        "src/api/supervisor/services/portal.rs::configured_resolver_is_reused_and_rejects_unrelated_replies",
         "src/api/supervisor/services.rs::forwards_peer_and_honors_allow_and_deny",
         "src/api/supervisor/services/portal.rs::only_approved_virtual_clients_reach_a_protected_socket"
       ]
@@ -527,19 +527,19 @@
           "test": "src/api/cert_refresh.rs::issue_over_loopback_retries_conflicts_once_and_cancels_on_connect"
         },
         "L325": {
-          "reason": "Contract under test in session_rejection_fork_replacement_cookies_and_duplicate_suppression_use_private_network: a fork selector the api does not accept needs a new one.",
-          "test": "tests/account_api.rs::session_rejection_fork_replacement_cookies_and_duplicate_suppression_use_private_network"
+          "reason": "Contract under test in issue_over_loopback_retries_conflicts_once_and_cancels_on_connect: a fork selector the api does not accept needs a new one.",
+          "test": "src/api/cert_refresh.rs::issue_over_loopback_retries_conflicts_once_and_cancels_on_connect"
         },
         "L337": {
           "reason": "Contract under test in issue_over_loopback_retries_conflicts_once_and_cancels_on_connect: a session rejected while fetching is removed.",
           "test": "src/api/cert_refresh.rs::issue_over_loopback_retries_conflicts_once_and_cancels_on_connect"
         },
         "L349": {
-          "reason": "Contract under test in retry_window_respects_margin_delay_and_overflow: a failure to open the session is reported as retryable.",
+          "reason": "Test retry calculation independently of the HTTP failure type for a failure to open the session is reported as retryable.",
           "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
         },
         "L360": {
-          "reason": "Contract under test in retry_window_respects_margin_delay_and_overflow: a failed request is reported as retryable and stores no certificate.",
+          "reason": "Test retry calculation independently of the HTTP failure type for a failed request is reported as retryable and stores no certificate.",
           "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
         },
         "L371": {
@@ -551,7 +551,7 @@
           "test": "src/api/cert_refresh.rs::issue_over_loopback_retries_conflicts_once_and_cancels_on_connect"
         },
         "L410": {
-          "reason": "Contract under test in issue_over_loopback_retries_conflicts_once_and_cancels_on_connect: a cancelled refresh stops without waiting for blocking work.",
+          "reason": "Cancel an in-flight HTTP request on connection startup. A separately blocked OS resolver is not simulated.",
           "test": "src/api/cert_refresh.rs::issue_over_loopback_retries_conflicts_once_and_cancels_on_connect"
         },
         "L437": {
@@ -583,8 +583,8 @@
           "test": "src/api/cert_refresh.rs::queued_refresh_rechecks_the_committed_cache_and_clock"
         },
         "L569": {
-          "reason": "Contract under test in session_rejection_fork_replacement_cookies_and_duplicate_suppression_use_private_network: a selector does not remove a stored session that is not the one in use.",
-          "test": "tests/account_api.rs::session_rejection_fork_replacement_cookies_and_duplicate_suppression_use_private_network"
+          "reason": "Contract under test in issue_over_loopback_retries_conflicts_once_and_cancels_on_connect: a selector does not remove a stored session that is not the one in use.",
+          "test": "src/api/cert_refresh.rs::issue_over_loopback_retries_conflicts_once_and_cancels_on_connect"
         },
         "L584": {
           "reason": "Contract under test in retry_window_respects_margin_delay_and_overflow: a failure is retried half way to the expiry of the stored certificate.",
@@ -599,7 +599,7 @@
           "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
         },
         "L620": {
-          "reason": "Contract under test in queued_refresh_rechecks_the_committed_cache_and_clock: an invalidating forced refresh that fails is retried after the refresh gap.",
+          "reason": "Test retry calculation independently of the HTTP failure type for an invalidating forced refresh that fails is retried after the refresh gap.",
           "test": "src/api/cert_refresh.rs::queued_refresh_rechecks_the_committed_cache_and_clock"
         },
         "L632": {
@@ -607,7 +607,7 @@
           "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
         },
         "L643": {
-          "reason": "Contract under test in retry_window_respects_margin_delay_and_overflow: a failure to open the stored session is retried.",
+          "reason": "Test retry calculation independently of the HTTP failure type for a failure to open the stored session is retried.",
           "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
         },
         "L655": {
@@ -639,12 +639,12 @@
           "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
         },
         "L812": {
-          "reason": "Contract under test in connection_wait_is_bounded_even_if_the_writer_stalls: a refresh that can not look for connections fails to be retried.",
-          "test": "src/api/coordination.rs::connection_wait_is_bounded_even_if_the_writer_stalls"
+          "reason": "Contract under test in lock_errors_postpone_jobs_without_preventing_connections: a refresh that can not look for connections fails to be retried.",
+          "test": "src/api/cert_refresh.rs::lock_errors_postpone_jobs_without_preventing_connections"
         },
         "L823": {
-          "reason": "Contract under test in connection_wait_is_bounded_even_if_the_writer_stalls: a running refresh that can no longer look for connections stops and fails to be retried.",
-          "test": "src/api/coordination.rs::connection_wait_is_bounded_even_if_the_writer_stalls"
+          "reason": "Inject a failed activity probe at startup. The periodic probe uses the same failure path but late failure is not separately timed.",
+          "test": "src/api/cert_refresh.rs::lock_errors_postpone_jobs_without_preventing_connections"
         },
         "L852": {
           "reason": "Contract under test in logout_and_waiting_jobs_serialize_before_cache_access: clearing the cache stops a running refresh first.",
@@ -658,11 +658,10 @@
       "tests": [
         "src/api/cert_refresh.rs::key_rotation_is_staged_until_certificate_validation",
         "src/api/cert_refresh.rs::issue_over_loopback_retries_conflicts_once_and_cancels_on_connect",
-        "tests/account_api.rs::session_rejection_fork_replacement_cookies_and_duplicate_suppression_use_private_network",
         "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow",
         "src/api/cert_refresh.rs::scheduled_work_checks_policy_activity_and_persisted_time",
         "src/api/cert_refresh.rs::queued_refresh_rechecks_the_committed_cache_and_clock",
-        "src/api/coordination.rs::connection_wait_is_bounded_even_if_the_writer_stalls",
+        "src/api/cert_refresh.rs::lock_errors_postpone_jobs_without_preventing_connections",
         "src/api/cert_refresh.rs::logout_and_waiting_jobs_serialize_before_cache_access"
       ]
     },
@@ -978,7 +977,7 @@
           "test": "src/api/coordination.rs::pending_writer_yields_to_connection_and_stop"
         },
         "L134": {
-          "reason": "Contract under test in pending_writer_yields_to_connection_and_stop: a connection starts once the previous one of the user ends.",
+          "reason": "Use real lock contention to cover the component transitions of a connection starts once the previous one of the user ends. Exact thread interleaving remains scheduler dependent.",
           "test": "src/api/coordination.rs::pending_writer_yields_to_connection_and_stop"
         },
         "L149": {
@@ -1010,11 +1009,11 @@
           "test": "src/api/coordination.rs::pending_writer_yields_to_connection_and_stop"
         },
         "L239": {
-          "reason": "Contract under test in scheduled_work_checks_policy_activity_and_persisted_time: a waiting refresh is skipped when a connection starts.",
+          "reason": "Use real lock contention to cover the component transitions of a waiting refresh is skipped when a connection starts. Exact thread interleaving remains scheduler dependent.",
           "test": "src/api/cert_refresh.rs::scheduled_work_checks_policy_activity_and_persisted_time"
         },
         "L271": {
-          "reason": "Contract under test in queued_refresh_rechecks_the_committed_cache_and_clock: a waiting refresh does not look for connections.",
+          "reason": "Use real lock contention to cover the component transitions of a waiting refresh does not look for connections. Exact thread interleaving remains scheduler dependent.",
           "test": "src/api/cert_refresh.rs::queued_refresh_rechecks_the_committed_cache_and_clock"
         },
         "L279": {
@@ -1034,8 +1033,8 @@
           "test": "src/api/coordination.rs::connection_wait_is_bounded_even_if_the_writer_stalls"
         },
         "L322": {
-          "reason": "Contract under test in connection_wait_is_bounded_even_if_the_writer_stalls: a backend failure when looking for a connection is reported.",
-          "test": "src/api/coordination.rs::connection_wait_is_bounded_even_if_the_writer_stalls"
+          "reason": "Contract under test in lock_errors_postpone_jobs_without_preventing_connections: a backend failure when looking for a connection is reported.",
+          "test": "src/api/cert_refresh.rs::lock_errors_postpone_jobs_without_preventing_connections"
         },
         "L329": {
           "reason": "Contract under test in connection_wait_is_bounded_even_if_the_writer_stalls: a connection does not wait when the backend fails.",
@@ -1057,6 +1056,7 @@
         "src/api/coordination.rs::connection_wait_is_bounded_even_if_the_writer_stalls",
         "src/api/supervisor.rs::supervisor_respects_account_activity_and_interrupts_queued_work",
         "src/api/cert_refresh.rs::queued_refresh_rechecks_the_committed_cache_and_clock",
+        "src/api/cert_refresh.rs::lock_errors_postpone_jobs_without_preventing_connections",
         "src/api/coordination.rs::process_exit_releases_activity_without_unlinking"
       ]
     },
@@ -1326,8 +1326,8 @@
       ],
       "behaviors": {
         "L102": {
-          "reason": "Contract under test in manualAndWorkerResultsDriveOneQueue: a selector goes to the active connection of the user.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::manualAndWorkerResultsDriveOneQueue"
+          "reason": "Contract under test in activeAccountAloneReceivesCommands: a selector goes to the active connection of the user.",
+          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::activeAccountAloneReceivesCommands"
         },
         "L113": {
           "reason": "Contract under test in manualAndWorkerResultsDriveOneQueue: without a connection of the user a selector refreshes and schedules the next refresh.",
@@ -1338,8 +1338,8 @@
           "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::manualAndWorkerResultsDriveOneQueue"
         },
         "L135": {
-          "reason": "Contract under test in manualAndWorkerResultsDriveOneQueue: a forced refresh goes to the active connection of the user.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::manualAndWorkerResultsDriveOneQueue"
+          "reason": "Contract under test in activeAccountAloneReceivesCommands: a forced refresh goes to the active connection of the user.",
+          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::activeAccountAloneReceivesCommands"
         },
         "L144": {
           "reason": "Contract under test in manualAndWorkerResultsDriveOneQueue: a forced refresh without a session asks for a selector.",
@@ -1370,8 +1370,8 @@
           "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::manualAndWorkerResultsDriveOneQueue"
         },
         "L207": {
-          "reason": "Contract under test in manualAndWorkerResultsDriveOneQueue: a refresh a connection took over leaves the job to the end of the connection.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::manualAndWorkerResultsDriveOneQueue"
+          "reason": "Contract under test in activeAccountAloneReceivesCommands: a refresh a connection took over leaves the job to the end of the connection.",
+          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::activeAccountAloneReceivesCommands"
         },
         "L217": {
           "reason": "Contract under test in restartPreservesRetriesAndDisconnectReplacesThem: the end of a connection reschedules.",
@@ -1407,6 +1407,7 @@
         }
       },
       "tests": [
+        "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::activeAccountAloneReceivesCommands",
         "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::manualAndWorkerResultsDriveOneQueue",
         "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::delayIsMonotoneAndNeverWraps",
         "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::restartPreservesRetriesAndDisconnectReplacesThem",

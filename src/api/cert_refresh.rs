@@ -202,46 +202,70 @@ impl CertificateManager {
         let enabled = || self.policy.should_schedule_refresh(scope.user_id.clone());
         let store: Arc<dyn PersistentCache> = cache.into();
         let failure = || Failure::internal().finish(&*store, (self.clock)());
-        let mut result = std::thread::scope(|threads| {
-            std::thread::Builder::new().name("protun-next-renew".into()).spawn_scoped(threads,|| {
-                let Ok(_lease) = scope.write_slot() else {return failure()};
-                match scope.busy() {
-                    Ok(true) => return Outcome::SkippedConnectionActive,
-                    Err(_) => return failure(),
-                    _ => {}
+        let run = || {
+            let Ok(_lease) = scope.write_slot() else {
+                return failure();
+            };
+            match scope.busy() {
+                Ok(true) => return Outcome::SkippedConnectionActive,
+                Err(_) => return failure(),
+                _ => {}
+            }
+            if matches!(job, Job::Scheduled) {
+                if !enabled() {
+                    return Outcome::Disabled;
                 }
-                if matches!(job,Job::Scheduled) {
-                    if !enabled() {return Outcome::Disabled}
-                    if let Some(at) = due(&*store).filter(|&at| at>(self.clock)()) {
-                        return Outcome::NotDue{next_attempt_at:at}
+                if let Some(at) = due(&*store).filter(|&at| at > (self.clock)()) {
+                    return Outcome::NotDue {
+                        next_attempt_at: at,
+                    };
+                }
+            }
+            let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            else {
+                return failure();
+            };
+            let tasks = tokio::task::LocalSet::new();
+            let answer = tasks.block_on(&runtime, async {
+                let mut checks = tokio::time::interval(Duration::from_millis(20));
+                checks.tick().await;
+                let work = self.issue(store.clone(), job);
+                tokio::pin!(work);
+                let deadline = tokio::time::sleep(Duration::from_secs(150));
+                tokio::pin!(deadline);
+                loop {
+                    tokio::select! {
+                        biased;
+                        _ = checks.tick() => match scope.busy() {
+                            Ok(true) => break Outcome::Cancelled,
+                            Ok(false) => (),
+                            Err(_) => break failure(),
+                        },
+                        _ = &mut deadline => break failure(),
+                        answer = &mut work => break answer.unwrap_or_else(|e| e.finish(&*store, (self.clock)())),
                     }
                 }
-                let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {return failure()};
-                let tasks = tokio::task::LocalSet::new();
-                let answer = tasks.block_on(&runtime,async {
-                    let mut checks=tokio::time::interval(Duration::from_millis(20));
-                    let work = self.issue(store.clone(),job);
-                    tokio::pin!(work);
-                    let deadline=tokio::time::sleep(Duration::from_secs(150));
-                    tokio::pin!(deadline);
-                    loop {
-                        tokio::select! {
-                            biased;
-                            _ = checks.tick() => match scope.busy() {
-                                Ok(true) => break Outcome::Cancelled,
-                                Ok(false) => (),
-                                Err(_) => break failure(),
-                            },
-                            _ = &mut deadline => break failure(),
-                            answer = &mut work => break answer.unwrap_or_else(|e|e.finish(&*store,(self.clock)())),
-                        }
-                    }
-                });
-                drop(tasks);
-                runtime.shutdown_background();
-                answer
-            }).ok().and_then(|t|t.join().ok()).unwrap_or_else(failure)
-        });
+            });
+            drop(tasks);
+            runtime.shutdown_background();
+            answer
+        };
+        // Reuse a blocking caller's thread. Only an async host requires isolation
+        // from an already-entered runtime.
+        let mut result = if tokio::runtime::Handle::try_current().is_err() {
+            run()
+        } else {
+            std::thread::scope(|threads| {
+                std::thread::Builder::new()
+                    .name("protun-next-renew".into())
+                    .spawn_scoped(threads, run)
+                    .ok()
+                    .and_then(|t| t.join().ok())
+                    .unwrap_or_else(failure)
+            })
+        };
         if !enabled() {
             match &mut result {
                 Outcome::Failed {
@@ -588,7 +612,7 @@ mod tests {
     fn issue_over_loopback_retries_conflicts_once_and_cancels_on_connect() {
         use std::io::{BufRead, BufReader, Read, Write};
         use std::net::TcpListener;
-        for mode in ["rotate", "conflict", "cancel", "expired"] {
+        for mode in ["rotate", "conflict", "cancel", "expired", "selector"] {
             let dir = tempfile::tempdir().unwrap();
             let mut m = manager(dir.path(), true);
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -647,6 +671,16 @@ mod tests {
                             length = n.parse().unwrap()
                         }
                     }
+                    if mode == "selector" {
+                        let body = r#"{"Code":10013,"Error":"invalid"}"#;
+                        write!(
+                            reader.get_mut(),
+                            "HTTP/1.1 422 Unprocessable Entity\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        )
+                        .unwrap();
+                        break;
+                    }
                     assert!((1..8192).contains(&length));
                     let mut bytes = vec![0; length];
                     reader.read_exact(&mut bytes).unwrap();
@@ -682,13 +716,29 @@ mod tests {
                 }
                 public
             });
-            let result = m.execute(
-                "test".into(),
-                Box::new(Shared(cache.clone())),
-                Job::Manual(false),
-            );
+            let previous = cache.get(CacheKey::ApiSession);
+            let result = if mode == "selector" {
+                m.feed_selector(
+                    "test".into(),
+                    Box::new(Shared(cache.clone())),
+                    ForkSelectorInfo {
+                        selector: "PUBLIC-TEST-SELECTOR".into(),
+                        cookies: Cookies { items: vec![] },
+                    },
+                )
+            } else {
+                m.execute(
+                    "test".into(),
+                    Box::new(Shared(cache.clone())),
+                    Job::Manual(false),
+                )
+            };
             let last = service.join().unwrap();
             match mode {
+                "selector" => {
+                    assert_eq!(result, Outcome::SessionNeeded);
+                    assert!(cache.get(CacheKey::ApiSession) == previous);
+                }
                 "rotate" => {
                     assert!(matches!(result, Outcome::Success { .. }), "{result:?}");
                     assert!(cache.get(CacheKey::Certificate).is_some());
@@ -771,5 +821,38 @@ mod tests {
             assert_eq!(res, Outcome::SessionNeeded);
             assert_eq!(cache.get(CacheKey::Certificate).is_none(), invalidate);
         }
+    }
+
+    #[test]
+    fn lock_errors_postpone_jobs_without_preventing_connections() {
+        use crate::api::coordination::{CoordinationBackend, Lease};
+        struct Broken;
+        impl CoordinationBackend for Broken {
+            fn try_lock(&self, name: &str) -> std::io::Result<Option<Lease>> {
+                if name.ends_with(".writer") {
+                    Ok(Some(Box::new(std::fs::File::open(
+                        std::env::current_exe()?
+                    )?)))
+                } else {
+                    Err(std::io::ErrorKind::PermissionDenied.into())
+                }
+            }
+        }
+        let root = tempfile::tempdir().unwrap();
+        let mut m = manager(root.path(), true);
+        m.locks = Coordinator::with_backend(Arc::new(Broken));
+        assert!(
+            m.scope("a".into())
+                .enter_connection(&false.into())
+                .is_none()
+        );
+        assert!(matches!(
+            m.run_scheduled("a".into(), Box::new(MemoryCache::default())),
+            Outcome::Failed {
+                retryable: true,
+                next_attempt_at: Some(1900),
+                ..
+            }
+        ));
     }
 }
