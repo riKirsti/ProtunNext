@@ -121,7 +121,7 @@ impl Account {
     fn accept(&mut self, notice: Notice) -> Action {
         match notice {
             Notice::Event(event) => return Action::Event(event),
-            Notice::CertificateUnavailable => self.state.connected = false,
+            Notice::CertificateUnavailable => self.state.disconnect(),
             Notice::Fatal => return Action::Fatal,
             Notice::Rekey => return Action::Rekey,
             Notice::Agent(event) => match event {
@@ -132,7 +132,7 @@ impl Account {
                 }
                 AgentEvent::Connected => self.state.connected = true,
                 AgentEvent::Connecting | AgentEvent::NewCertificateNeeded(_) => {
-                    self.state.connected = false
+                    self.state.disconnect()
                 }
                 AgentEvent::ServerError(error) => {
                     if let Some(event) = AgentState::policy_error(&error) {
@@ -150,6 +150,40 @@ impl Account {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_stats_do_not_cross_agent_reconnects() {
+        use proton_vpn_local_agent::Value::*;
+
+        for boundary in [
+            Notice::Agent(AgentEvent::Connecting),
+            Notice::CertificateUnavailable,
+        ] {
+            let mut account = Account::default();
+            let field = |value| Notice::Agent(AgentEvent::Value(value));
+            account.accept(Notice::Agent(AgentEvent::Connected));
+            account.accept(field(StatsBytesReceived(Some(99))));
+            account.accept(boundary);
+            account.accept(Notice::Agent(AgentEvent::Connected));
+            for value in [
+                StatsBytesSent(Some(20)),
+                StatsNetshieldBlockCountMalicious(None),
+                StatsNetshieldBlockCountAds(None),
+                StatsNetshieldBlockCountTracking(None),
+                StatsNetshieldBlockCountAdult(None),
+            ] {
+                assert!(matches!(account.accept(field(value)), Action::Continue));
+            }
+            assert!(matches!(
+                account.accept(field(StatsBytesReceived(Some(10)))),
+                Action::Event(Event::LocalAgentStats {
+                    bytes_received: Some(10),
+                    bytes_sent: Some(20),
+                    ..
+                })
+            ));
+        }
+    }
 
     #[test]
     fn interface_updates_do_not_reapply_account_settings() {
