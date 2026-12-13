@@ -15,6 +15,10 @@ pub struct AgentState {
     statistics: [Option<Option<u64>>; 6],
 }
 impl AgentState {
+    pub(super) fn disconnect(&mut self) {
+        self.connected = false;
+        self.statistics = [None; 6];
+    }
     pub fn watched() -> Vec<Selector> {
         vec![
             Selector::InfoEstablished,
