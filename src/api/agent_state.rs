@@ -15,6 +15,10 @@ pub struct AgentState {
     statistics: [Option<Option<u64>>; 6],
 }
 impl AgentState {
+    pub(super) fn disconnect(&mut self) {
+        self.connected = false;
+        self.statistics = [None; 6];
+    }
     pub fn watched() -> Vec<Selector> {
         vec![
             Selector::InfoEstablished,
@@ -280,6 +284,89 @@ mod tests {
                 }
             })
         ));
+    }
+    #[test]
+    fn user_jails_are_mapped_to_actionable_reasons() {
+        let message = || "server message".to_string();
+        let cases = [
+            (ToHandleJail::Require2FA(message()), WaitJailReason::Need2FA),
+            (
+                ToHandleJail::RequireRecent2FA(message()),
+                WaitJailReason::Need2FA,
+            ),
+            (ToHandleJail::Expired2FA(message()), WaitJailReason::Need2FA),
+            (
+                ToHandleJail::WaitingClientChallengeReply(message()),
+                WaitJailReason::WaitingClientChallengeReply,
+            ),
+            (
+                ToHandleJail::PolicyViolation1(message()),
+                WaitJailReason::LowPlan,
+            ),
+            (
+                ToHandleJail::PolicyViolation2(message()),
+                WaitJailReason::PendingInvoice,
+            ),
+            (
+                ToHandleJail::BadUserBehavior(message()),
+                WaitJailReason::BadUserBehavior,
+            ),
+            (
+                ToHandleJail::DisabledUser(message()),
+                WaitJailReason::DisabledUser,
+            ),
+            (
+                ToHandleJail::SessionOverLimit(message()),
+                WaitJailReason::SessionOverLimit,
+            ),
+            (
+                ToHandleJail::FreeSessionOverLimit(message()),
+                WaitJailReason::SessionOverLimit,
+            ),
+            (
+                ToHandleJail::BasicSessionOverLimit(message()),
+                WaitJailReason::SessionOverLimit,
+            ),
+            (
+                ToHandleJail::PlusSessionOverLimit(message()),
+                WaitJailReason::SessionOverLimit,
+            ),
+            (
+                ToHandleJail::VisionarySessionOverLimit(message()),
+                WaitJailReason::SessionOverLimit,
+            ),
+            (
+                ToHandleJail::ProSessionOverLimit(message()),
+                WaitJailReason::SessionOverLimit,
+            ),
+            // A newer server may send a code this version does not know.
+            (
+                ToHandleJail::Unknown(86999, message()),
+                WaitJailReason::Other,
+            ),
+        ];
+        for (jail, reason) in cases {
+            let jail = Jail::ToHandle(jail);
+            let code = jail.code();
+            let mut state = AgentState {
+                connected: true,
+                ..Default::default()
+            };
+            state.accept(Value::Jails(Some(proton_vpn_local_agent::types::Jails(
+                std::collections::HashSet::from([jail]),
+            ))));
+            let Some(AgentConnectionWaitReason::HardJailed { jails }) = state.wait_reason() else {
+                panic!("the jail with code {code} must keep the app waiting");
+            };
+            assert_eq!(
+                jails,
+                vec![WaitJail {
+                    reason,
+                    code,
+                    message: message(),
+                }]
+            );
+        }
     }
     #[test]
     fn agent_statistics_wait_for_all_six_server_fields() {

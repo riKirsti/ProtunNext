@@ -34,12 +34,9 @@
     },
     {
       "path": "src/api/events.rs",
-      "status": "not-applicable",
-      "reason": "Upstream adds a pvpnclient local-service variant to the public Event enum. ProtunNext has no local-service surface and the frozen v3.0.5 Event contract is exhaustively matched in tests/contracts/api.rs, so adding the variant requires an explicit compatibility review rather than this scoped port.",
-      "evidence": [
-        "src/api/types.rs",
-        "tests/contracts/api.rs"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (local services: LocalServiceAuthorizationRequested event).",
+      "evidence": []
     },
     {
       "path": "src/api/mod.rs",
@@ -49,19 +46,22 @@
     },
     {
       "path": "src/api/test_utils/muon_test_auth.rs",
-      "status": "not-applicable",
-      "reason": "Upstream only moves its test host clock, network and cookie jar into a shared muon OS module for the new certificate-refresh feature. Downstream test authentication already owns its Host and Jar types locally.",
+      "status": "already-covered",
+      "reason": "Upstream moves its login helper onto the shared Muon host OS, whose cookie store keeps the latest cookie. The downstream login helper already uses the shared account Clock, a tokio host network and an RFC 6265 cookie jar that replaces re-sent cookies.",
       "evidence": [
-        "src/api/test_utils/muon_test_auth.rs"
+        "src/api/test_utils/muon_test_auth.rs",
+        "src/api/account_os.rs"
+      ],
+      "tests": [
+        "src/api/test_utils/muon_test_auth.rs::the_login_jar_keeps_the_cookie_the_api_sends_last",
+        "src/api/test_utils/muon_test_auth.rs::host_adapter_reads_and_writes_real_loopback_tcp"
       ]
     },
     {
       "path": "src/api/test_utils/test_config_parser.rs",
-      "status": "not-applicable",
-      "reason": "Upstream adds coordination: None to its parsed connection config; ProtunNext's InitialConnectionConfig has no coordination field, so there is nothing to parse.",
-      "evidence": [
-        "src/api/test_utils/test_config_parser.rs"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (coordination: depends on the coordination config field).",
+      "evidence": []
     },
     {
       "path": "src/api/tests/coordinated_connection_tests.rs",
@@ -71,29 +71,21 @@
     },
     {
       "path": "src/api/tests/dummy_connection_tests.rs",
-      "status": "not-applicable",
-      "reason": "Upstream extends pvpnclient dummy-protocol tests for local services, coordination and capture. Downstream exercises its independent connection lifecycle and capture paths in tests/api_connection.rs and tests/capture_controls.rs.",
-      "evidence": [
-        "tests/api_connection.rs",
-        "tests/capture_controls.rs"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (connection lifecycle, capture and local-service scenarios need mapped or new tests).",
+      "evidence": []
     },
     {
       "path": "src/api/tests/dummy_local_agent_tests.rs",
-      "status": "not-applicable",
-      "reason": "Upstream changes pvpnclient dummy local-agent scripts. Downstream agent state, jail handling and account flows are owned and tested by src/api/agent_state.rs and tests/account_api.rs.",
-      "evidence": [
-        "src/api/agent_state.rs",
-        "tests/account_api.rs"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (local-agent scenarios need mapped or new tests).",
+      "evidence": []
     },
     {
       "path": "src/api/tests/dummy_protocol.rs",
-      "status": "not-applicable",
-      "reason": "The pvpnclient dummy protocol does not exist in ProtunNext; connection tests use the independent engine harness in tests/api_connection.rs.",
-      "evidence": [
-        "tests/api_connection.rs"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (test-harness support for local services and first_write).",
+      "evidence": []
     },
     {
       "path": "src/api/tests/mod.rs",
@@ -102,41 +94,48 @@
       "evidence": [
         "tests/api_connection.rs",
         "tests/linux_tun.rs"
-      ]
+      ],
+      "exclusion": "test-harness"
     },
     {
       "path": "src/api/tests/real_connection_tests.rs",
-      "status": "not-applicable",
-      "reason": "Upstream only adds coordination: None to a pvpnclient test config. Downstream real-connection coverage is tests/api_connection.rs and has no coordination field.",
-      "evidence": [
-        "tests/api_connection.rs"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (coordination: depends on the coordination config field).",
+      "evidence": []
     },
     {
       "path": "src/api/tests/test_helpers.rs",
-      "status": "not-applicable",
-      "reason": "Upstream adds pvpnclient local-service scripting and shared clock helpers. Downstream test helpers own the independent engine contract in tests/common/mod.rs and tests/api_connection.rs.",
-      "evidence": [
-        "tests/common/mod.rs",
-        "tests/api_connection.rs"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (test-harness support for local services and clocks).",
+      "evidence": []
     },
     {
       "path": "src/api/tests/unix_connection_tests.rs",
-      "status": "not-applicable",
-      "reason": "Upstream adds pvpnclient local-service unix tests. Downstream unix/TUN coverage is tests/linux_tun.rs and the unix adapter contract differs.",
-      "evidence": [
-        "tests/linux_tun.rs",
-        "docs/development.md"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (unix connection scenarios need mapped or new tests).",
+      "evidence": []
     },
     {
       "path": "src/api/type_conversions.rs",
       "status": "ported",
-      "reason": "Added the upstream IpAddr <-> IpAddress conversions and the wrong-key-length/non-IP address tests to the downstream type module.",
+      "reason": "Added the upstream IpAddr <-> IpAddress conversions and the key-length and server-address validation tests to the downstream type module.",
       "evidence": [
         "src/api/types.rs"
-      ]
+      ],
+      "tests": [
+        "src/api/types.rs::wrong_length_key_fails",
+        "src/api/types.rs::server_ip_that_is_not_an_ip_fails"
+      ],
+      "behaviors": {
+        "L462": {
+          "reason": "Private and peer public keys of 0, 31, 33 or 44 bytes (base64 text passed as bytes) are rejected by the WgClientPrivateKey/WgPeerPublicKey TryFrom conversions.",
+          "test": "src/api/types.rs::wrong_length_key_fails"
+        },
+        "L472": {
+          "reason": "A host name, empty text, padded text, socket address, out-of-range octet or bracketed IPv6 is rejected as a server IpAddress.",
+          "test": "src/api/types.rs::server_ip_that_is_not_an_ip_fails"
+        }
+      }
     },
     {
       "path": "src/api/windows/connection_windows.rs",
@@ -177,70 +176,77 @@
     {
       "path": "src/connection/local_agent_handler.rs",
       "status": "already-covered",
-      "reason": "The upstream refactor extracts the existing muon error mapping for certificate-refresh reuse. Downstream already maps muon/RCRL errors in src/api/account.rs and local-agent jails in src/api/agent_state.rs.",
+      "reason": "Upstream only extracts its Muon error to ApiError mapping so certificate refresh can reuse it. Downstream already has one api_error mapping in src/api/account.rs that derives http/proton codes and the refresh-token-invalid flag.",
       "evidence": [
-        "src/api/account.rs",
-        "src/api/agent_state.rs"
+        "src/api/account.rs"
+      ],
+      "tests": [
+        "src/api/account.rs::refresh_token_flag_matches_upstream_http_and_proton_error_codes"
       ]
     },
     {
       "path": "src/connection/mio/socket_factory_unix.rs",
-      "status": "not-applicable",
-      "reason": "The pvpnclient mio socket factory and first-write socket option do not exist. Downstream opens and protects unix sockets in src/network/unix.rs and src/transport.rs.",
-      "evidence": [
-        "src/network/unix.rs",
-        "src/transport.rs"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (transport: first_write on TCP open).",
+      "evidence": []
     },
     {
       "path": "src/connection/mio/streams.rs",
-      "status": "not-applicable",
-      "reason": "Upstream changes the pvpnclient MioStreams trait for first_write; downstream stream readiness is owned by src/network/stream.rs.",
-      "evidence": [
-        "src/network/stream.rs"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (transport: first_write on TCP open).",
+      "evidence": []
     },
     {
       "path": "src/connection/mio/tcp.rs",
-      "status": "not-applicable",
-      "reason": "Upstream's mio TCP stream first_write buffer belongs to pvpnclient; downstream TCP/TLS framing is owned by src/stream.rs and src/transport.rs.",
-      "evidence": [
-        "src/stream.rs",
-        "src/transport.rs"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (transport: first_write on TCP open).",
+      "evidence": []
     },
     {
       "path": "src/connection/pvpn_client.rs",
-      "status": "not-applicable",
-      "reason": "ProtunNext does not link pvpnclient; its connection and agent loops are implemented in src/connection.rs and src/agent.rs.",
-      "evidence": [
-        "src/connection.rs",
-        "src/agent.rs"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (local services: push/pull local-service hooks).",
+      "evidence": []
     },
     {
       "path": "src/connection/pvpn_connection.rs",
-      "status": "not-applicable",
-      "reason": "The pvpnclient event loop and its coordination hook do not exist. Downstream worker lifecycle is owned by src/connection.rs, while the coordination feature remains tracked by unresolved coordination rows.",
-      "evidence": [
-        "src/connection.rs"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (coordination and local services in the connection thread).",
+      "evidence": []
     },
     {
       "path": "src/connection/streams.rs",
-      "status": "not-applicable",
-      "reason": "The pvpnclient Streams trait is absent; downstream framing streams are defined in src/stream.rs.",
-      "evidence": [
-        "src/stream.rs"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (transport: first_write on TCP open).",
+      "evidence": []
     },
     {
       "path": "src/connection/tests/local_agent_handler_tests.rs",
       "status": "already-covered",
-      "reason": "Jail-to-wait-reason mapping and six-field local-agent statistics are already exercised by the agent_state tests.",
+      "reason": "Jail mapping lives in AgentState and peer-change resets in the supervisor Account; focused tests now pin the upstream scenarios against that existing behavior.",
       "evidence": [
-        "src/api/agent_state.rs"
-      ]
+        "src/api/agent_state.rs",
+        "src/api/supervisor/account.rs"
+      ],
+      "tests": [
+        "src/api/agent_state.rs::user_jails_are_mapped_to_actionable_reasons",
+        "src/api/supervisor/account.rs::peer_change_clears_jails_of_the_previous_peer",
+        "src/api/supervisor/account.rs::peer_change_discards_stats_replies_of_the_previous_peer"
+      ],
+      "behaviors": {
+        "L139": {
+          "reason": "Every user-actionable ToHandle jail (2FA, challenge, invoice, behavior, disabled, all session-limit tiers, unknown code) keeps the state HardJailed with its reason, code and server message.",
+          "test": "src/api/agent_state.rs::user_jails_are_mapped_to_actionable_reasons"
+        },
+        "L181": {
+          "reason": "Moving to a server with a different identity drops the low-plan jail of the previous server, so the new peer waits without a reason and becomes Connected once its agent connects.",
+          "test": "src/api/supervisor/account.rs::peer_change_clears_jails_of_the_previous_peer"
+        },
+        "L209": {
+          "reason": "Partial statistics replies of the previous server are discarded on a peer change, so the next LocalAgentStats event carries only the six counters of the new server.",
+          "test": "src/api/supervisor/account.rs::peer_change_discards_stats_replies_of_the_previous_peer"
+        }
+      }
     },
     {
       "path": "src/connection/tests/mod.rs",
@@ -248,73 +254,112 @@
       "reason": "Upstream registers pvpnclient-only test modules; downstream test modules are organized under tests/.",
       "evidence": [
         "tests/api_connection.rs"
-      ]
+      ],
+      "exclusion": "test-harness"
     },
     {
       "path": "src/connection/tests/pcap_stream_tests.rs",
       "status": "already-covered",
-      "reason": "Nested-path creation, append/overwrite, size limiting and file-descriptor capture are already covered by tests/capture_controls.rs.",
+      "reason": "CaptureController already creates parent directories, appends to compatible captures, stops at whole-record limits and writes to app-owned descriptors; a focused test now covers nested directory creation.",
       "evidence": [
+        "src/api/capture.rs",
+        "src/capture.rs",
         "tests/capture_controls.rs"
-      ]
+      ],
+      "tests": [
+        "tests/capture_controls.rs::the_directories_leading_to_the_capture_file_are_created",
+        "tests/capture_controls.rs::capture_append_overwrite_limits_and_stop_events_use_real_files",
+        "src/capture.rs::stops_at_boundary_without_partial_record",
+        "tests/capture_controls.rs::capture_owned_descriptors_support_write_only_files_and_nonseekable_streams"
+      ],
+      "behaviors": {
+        "L56": {
+          "reason": "A capture path below missing logs/today directories is created by create_dir_all before the file opens, and the record lands in the new file.",
+          "test": "tests/capture_controls.rs::the_directories_leading_to_the_capture_file_are_created"
+        },
+        "L68": {
+          "reason": "Append mode resumes after the PCAP header and records already in the file instead of truncating it.",
+          "test": "tests/capture_controls.rs::capture_append_overwrite_limits_and_stop_events_use_real_files"
+        },
+        "L84": {
+          "reason": "A packet that would cross max_bytes is left out whole and the capture stops, so the file never holds a partial record or grows past the limit.",
+          "test": "src/capture.rs::stops_at_boundary_without_partial_record"
+        },
+        "L100": {
+          "reason": "A write-only file descriptor opened by the app is adopted and receives the capture after its existing prefix.",
+          "test": "tests/capture_controls.rs::capture_owned_descriptors_support_write_only_files_and_nonseekable_streams"
+        }
+      }
     },
     {
       "path": "src/connection/tests/socket_protector_tests.rs",
-      "status": "not-applicable",
-      "reason": "Upstream only adapts calls to the pvpnclient open_new_tcp_stream signature. Downstream protects sockets in src/network/unix.rs, with host coverage in tests/linux_tun.rs.",
-      "evidence": [
-        "src/network/unix.rs",
-        "tests/linux_tun.rs"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (transport: protection-before-connect test evidence).",
+      "evidence": []
     },
     {
       "path": "src/connection/tests/tcp_stream_tests.rs",
-      "status": "not-applicable",
-      "reason": "Upstream tests pvpnclient's MioStreams first_write and slow-server buffering. Downstream owns TCP/TLS buffering in src/transport.rs and src/stream.rs and has no pvpnclient open-stream API.",
-      "evidence": [
-        "src/transport.rs",
-        "src/stream.rs"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (transport: slow-server ordering and first_write scenarios need focused tests).",
+      "evidence": []
     },
     {
       "path": "src/connection/tests/tun_apple_tests.rs",
       "status": "already-covered",
-      "reason": "AF_INET/AF_INET6 utun prefix encoding and non-IP rejection are covered by the tun_device tests.",
+      "reason": "The Apple TunDevice uses readv/writev with a four-byte utun family header; its tests run with cargo test on the macOS CI runners.",
       "evidence": [
         "src/tun_device.rs"
-      ]
+      ],
+      "tests": [
+        "src/tun_device.rs::apple_vectored_device_roundtrip_preserves_datagrams_and_payloads",
+        "src/tun_device.rs::apple_family_header_is_network_order_and_rejects_non_ip"
+      ],
+      "behaviors": {
+        "L39": {
+          "reason": "Reading a utun datagram strips the AF_INET/AF_INET6 header so only the IP packet reaches the engine, checked over a UnixDatagram pair standing in for the device.",
+          "test": "src/tun_device.rs::apple_vectored_device_roundtrip_preserves_datagrams_and_payloads"
+        },
+        "L56": {
+          "reason": "A written IPv4 or IPv6 packet is prefixed with the network-order family of its IP version (2 or 30), and a non-IP first nibble is refused.",
+          "test": "src/tun_device.rs::apple_family_header_is_network_order_and_rejects_non_ip"
+        }
+      }
     },
     {
       "path": "src/connection/tests/util_tests.rs",
-      "status": "not-applicable",
-      "reason": "Upstream asserts exit_label reaches the pvpnclient bouncing-labels API. Downstream exposes exit_label through the peer plan in src/api/supervisor/peers.rs and has no pvpnclient API.",
+      "status": "already-covered",
+      "reason": "The active peer exit_label is already forwarded with the Local Agent settings as the bouncing label; a focused test now checks both the chosen and unset label.",
       "evidence": [
-        "src/api/supervisor/peers.rs"
-      ]
+        "src/api/supervisor/account.rs",
+        "src/api/agent_state.rs"
+      ],
+      "tests": [
+        "src/api/supervisor/account.rs::chosen_exit_label_reaches_the_local_agent"
+      ],
+      "behaviors": {
+        "L101": {
+          "reason": "A peer with exit_label 7 sends Settings with label 7 to the Local Agent, and a peer without a pick sends no label so the server chooses the exit.",
+          "test": "src/api/supervisor/account.rs::chosen_exit_label_reaches_the_local_agent"
+        }
+      }
     },
     {
       "path": "src/connection/time.rs",
-      "status": "not-applicable",
-      "reason": "Upstream folds the pvpnclient realtime factory into a shared RealtimeClock. Downstream has no pvpnclient factory and uses the Clock in src/api/account_os.rs.",
-      "evidence": [
-        "src/api/account_os.rs"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (clocks: shared realtime clock).",
+      "evidence": []
     },
     {
       "path": "src/connection/windows/streams.rs",
-      "status": "not-applicable",
-      "reason": "Upstream changes the pvpnclient Windows stream factory for first_write; downstream Windows transport is src/windows/transport.rs.",
-      "evidence": [
-        "src/windows/transport.rs"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (transport: first_write on TCP open).",
+      "evidence": []
     },
     {
       "path": "src/connection/windows/tcp.rs",
-      "status": "not-applicable",
-      "reason": "The pvpnclient Windows TcpSocketStream does not exist; downstream Windows socket ownership is src/windows/transport.rs.",
-      "evidence": [
-        "src/windows/transport.rs"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (transport: first_write on TCP open).",
+      "evidence": []
     },
     {
       "path": "src/coordination/file.rs",
@@ -346,7 +391,8 @@
       "reason": "Downstream has no config-driven sample binary (examples/ only contains the erasure codegen fixture), and the upstream sample's certificate-refresh flow depends on the unresolved CertificateManager.",
       "evidence": [
         "docs/development.md"
-      ]
+      ],
+      "exclusion": "sample"
     },
     {
       "path": "src/lib.rs",
@@ -369,10 +415,20 @@
     {
       "path": "src/utils/muon_os.rs",
       "status": "ported",
-      "reason": "Ported the cookie-store rotation semantics into CookiesStore so a re-sent cookie replaces the stored value. Downstream keeps its private in-tunnel OS instead of upstream's tokio host connector.",
+      "reason": "Ported the cookie-store rotation semantics into the account CookiesStore: a cookie the API sends again replaces the stored value case-insensitively and the replaced secret is zeroized. Downstream keeps its own Muon host OS and clock in src/api/account_os.rs.",
       "evidence": [
-        "src/api/account_material.rs"
-      ]
+        "src/api/account_material.rs",
+        "src/api/account_os.rs"
+      ],
+      "tests": [
+        "src/api/account_material.rs::a_cookie_the_api_sends_again_replaces_the_stored_one"
+      ],
+      "behaviors": {
+        "L184": {
+          "reason": "A rotated Session-Id replaces the stored value while unrelated cookies are kept; the test fails against the previous set() that discarded every cookie.",
+          "test": "src/api/account_material.rs::a_cookie_the_api_sends_again_replaces_the_stored_one"
+        }
+      }
     },
     {
       "path": "src/utils/time.rs",
@@ -394,7 +450,8 @@
       "reason": "The Proton sample app is not part of ProtunNext; downstream Android configuration is the adapter's Configuration.kt.",
       "evidence": [
         "android/src/main/java/io/github/rikirsti/protunnext/android/Configuration.kt"
-      ]
+      ],
+      "exclusion": "sample"
     },
     {
       "path": "vpn-core-android/sample-app/src/main/java/me/proton/vpn/core/sample_app/di/AppModule.kt",
@@ -402,7 +459,8 @@
       "reason": "There is no Dagger sample app in ProtunNext; downstream core construction is ProtunNextCore.kt.",
       "evidence": [
         "android/src/main/java/io/github/rikirsti/protunnext/android/ProtunNextCore.kt"
-      ]
+      ],
+      "exclusion": "sample"
     },
     {
       "path": "vpn-core-android/sample-app/src/main/java/me/proton/vpn/core/sample_app/ui/MainScreen.kt",
@@ -410,7 +468,8 @@
       "reason": "There is no sample Compose UI in ProtunNext; the downstream Android surface is ConnectionManager.kt.",
       "evidence": [
         "android/src/main/java/io/github/rikirsti/protunnext/android/ConnectionManager.kt"
-      ]
+      ],
+      "exclusion": "sample"
     },
     {
       "path": "vpn-core-android/sample-app/src/main/java/me/proton/vpn/core/sample_app/ui/MainViewModel.kt",
@@ -419,7 +478,8 @@
       "evidence": [
         "android/src/main/java/io/github/rikirsti/protunnext/android/ConnectionManager.kt",
         "android/src/test/java/io/github/rikirsti/protunnext/android/ConfigurationTest.kt"
-      ]
+      ],
+      "exclusion": "sample"
     },
     {
       "path": "vpn-core-android/vpn-core/build.gradle.kts",
@@ -431,107 +491,81 @@
     },
     {
       "path": "vpn-core-android/vpn-core/consumer-rules.pro",
-      "status": "not-applicable",
-      "reason": "Downstream keeps its own consumer-rules.pro for the android adapter; the upstream rule targets the absent vpn-core module.",
-      "evidence": [
-        "android/consumer-rules.pro"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (platform integration: keep Throwable names for logs).",
+      "evidence": []
     },
     {
       "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/ProtonVpnConnectionManagerImpl.kt",
-      "status": "not-applicable",
-      "reason": "Upstream adds a local-service decision call to the vpn-core connection manager. Downstream has no local-service surface; its Android manager is ConnectionManager.kt.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/ConnectionManager.kt"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (platform integration of certificate refresh and local services).",
+      "evidence": []
     },
     {
       "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/api/CertificateRefresh.kt",
-      "status": "not-applicable",
-      "reason": "The vpn-core-android module is not part of ProtunNext. The underlying out-of-connection certificate refresh remains tracked by the unresolved src/cert_refresh rows.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/ProtunNextCore.kt"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (platform integration of certificate refresh and local services).",
+      "evidence": []
     },
     {
       "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/api/Events.kt",
-      "status": "not-applicable",
-      "reason": "Upstream adds the local-service authorization event to its Kotlin API. Downstream has no local-service surface and its Android events follow the distinct adapter in ConnectionManager.kt.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/ConnectionManager.kt"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (platform integration of certificate refresh and local services).",
+      "evidence": []
     },
     {
       "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/api/ProtonVpnConnectionManager.kt",
-      "status": "not-applicable",
-      "reason": "Upstream adds a local-service decision method; downstream's Android connection contract has no local services.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/ConnectionManager.kt"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (platform integration of certificate refresh and local services).",
+      "evidence": []
     },
     {
       "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/api/ProtonVpnCore.kt",
-      "status": "not-applicable",
-      "reason": "The vpn-core-android core entry point is not part of ProtunNext; the downstream core surface is ProtunNextCore.kt, and certificate refresh remains tracked by unresolved Rust rows.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/ProtunNextCore.kt"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (platform integration of certificate refresh and local services).",
+      "evidence": []
     },
     {
       "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/internal/CertificateManagerImpl.kt",
-      "status": "not-applicable",
-      "reason": "The Kotlin certificate manager belongs to the absent vpn-core-android module; the Rust feature gap is tracked by unresolved src/cert_refresh rows.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/ProtunNextCore.kt"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (platform integration of certificate refresh and local services).",
+      "evidence": []
     },
     {
       "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/internal/CertificateRefreshScheduler.kt",
-      "status": "not-applicable",
-      "reason": "WorkManager scheduling belongs to the absent vpn-core-android module; the Rust feature gap is tracked by unresolved src/cert_refresh rows.",
-      "evidence": [
-        "android/build.gradle.kts"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (platform integration of certificate refresh and local services).",
+      "evidence": []
     },
     {
       "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/internal/DependencyContainer.kt",
-      "status": "not-applicable",
-      "reason": "The vpn-core-android dependency container is not part of ProtunNext; downstream core wiring is ProtunNextCore.kt.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/ProtunNextCore.kt"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (platform integration of certificate refresh and local services).",
+      "evidence": []
     },
     {
       "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/internal/UniffiTypeConversions.kt",
-      "status": "not-applicable",
-      "reason": "Upstream adds conversions for its local-service and certificate-refresh types. Downstream's Android conversions target the distinct adapter API.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/Configuration.kt"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (platform integration of certificate refresh and local services).",
+      "evidence": []
     },
     {
       "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/service/ConnectionManager.kt",
-      "status": "not-applicable",
-      "reason": "Upstream wires coordination and local-service decisions into the vpn-core service manager. Downstream's Android manager is a separate adapter; coordination remains tracked by unresolved Rust rows.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/ConnectionManager.kt"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (platform integration of certificate refresh and local services).",
+      "evidence": []
     },
     {
       "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/service/ProTunVpnService.kt",
-      "status": "not-applicable",
-      "reason": "Upstream adds a local-service decision action and log-name hardening to the vpn-core service. Downstream's Android service is the separate adapter in ProtunVpnService.kt.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/ProtunVpnService.kt"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (platform integration of certificate refresh and local services).",
+      "evidence": []
     },
     {
       "path": "vpn-core-android/vpn-core/src/test/java/me/proton/vpn/core/internal/CertificateManagerImplTest.kt",
-      "status": "not-applicable",
-      "reason": "The Kotlin certificate-manager test belongs to the absent vpn-core-android module; the Rust feature gap is tracked by unresolved src/cert_refresh rows.",
-      "evidence": [
-        "android/src/test/java/io/github/rikirsti/protunnext/android/ConfigurationTest.kt"
-      ]
+      "status": "unresolved",
+      "reason": "Pending (platform integration of certificate refresh and local services).",
+      "evidence": []
     }
   ]
 }

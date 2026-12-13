@@ -4,6 +4,10 @@ on:
     - cron: '0 1 * * 0'
   workflow_dispatch:
     inputs:
+      compare_reviewers:
+        description: Compare reviewers on the pending draft without writing or publishing
+        type: boolean
+        default: false
       dry_run:
         description: Check now without writing issues, merging or publishing
         type: boolean
@@ -14,8 +18,31 @@ concurrency:
   group: upstream-release-monitor
   cancel-in-progress: false
 jobs:
+  compare:
+    if: github.event_name == 'workflow_dispatch' && inputs.compare_reviewers
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: pending
+        run: python3 scripts/check-upstream.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PENDING_ONLY: 'true'
+      - if: steps.pending.outputs.update != ''
+        run: python3 scripts/review_upstream.py
+        env:
+          UPDATE: ${{ steps.pending.outputs.update }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          COMPARE: 'true'
   check:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !inputs.compare_reviewers
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -35,13 +62,55 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
-  propose:
+  review:
     needs: check
+    if: needs.check.outputs.update != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      approved: ${{ steps.audit.outputs.approved }}
+      head: ${{ steps.audit.outputs.head }}
+      repeat: ${{ steps.audit.outputs.repeat }}
+      gaps: ${{ steps.audit.outputs.gaps }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restore advisory verdicts from the last main run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=upstream-advice
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=30" \
+            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")][0].workflow_run.id // empty')
+          if test -n "$run"; then
+            gh run download "$run" -n "$name" -D "$RUNNER_TEMP/prior"
+            cp "$RUNNER_TEMP/prior/advice.json" "$RUNNER_TEMP/advice.json"
+          fi
+      - id: audit
+        run: python3 scripts/review_upstream.py
+        env:
+          UPDATE: ${{ needs.check.outputs.update }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.audit.outputs.head != ''
+        with:
+          name: upstream-advice
+          path: ${{ runner.temp }}/advice.json
+          retention-days: 60
+  propose:
+    needs: [check, review]
+    timeout-minutes: 55
     if: needs.check.outputs.update != ''
     runs-on: ubuntu-latest
     permissions:
       actions: read
       contents: read
+      statuses: read
       pull-requests: read
     outputs:
       patch: ${{ steps.proposal.outputs.patch }}
@@ -56,6 +125,9 @@ jobs:
       - uses: ./.github/actions/setup-opencode
       - id: proposal
         env:
+          REVIEW_HEAD: ${{ needs.review.outputs.head }}
+          REVIEW_REPEAT: ${{ needs.review.outputs.repeat }}
+          REVIEW_GAPS: ${{ needs.review.outputs.gaps }}
           UPDATE: ${{ needs.check.outputs.update }}
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           GH_TOKEN: ${{ github.token }}
@@ -94,11 +166,59 @@ jobs:
         env:
           UPDATE: ${{ needs.check.outputs.update }}
           GH_TOKEN: ${{ github.token }}
+  performance:
+    needs: [review, propose]
+    if: needs.review.outputs.approved != '' && needs.propose.outputs.patch != 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 180
+    outputs:
+      regression: ${{ steps.measure.outputs.regression }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: '1.100.0'
+      - run: bash scripts/setup-benchmark-sandbox.sh
+      - id: measure
+        run: python3 scripts/upstream_performance.py
+        env:
+          REVIEWED_HEAD: ${{ needs.review.outputs.approved }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: upstream-performance
+          path: ${{ runner.temp }}/upstream-performance.json
+          if-no-files-found: error
+          retention-days: 7
+  regression:
+    needs: [review, performance]
+    if: always() && needs.performance.outputs.regression == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEWED_HEAD: ${{ needs.review.outputs.approved }}
+        run: |
+          [[ "$REVIEWED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$REVIEWED_HEAD" \
+            -f state=failure -f context=protunnext/paired-performance \
+            -f description="Paired performance regression" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
   complete:
-    needs: [check, propose, draft]
+    needs: [check, review, propose, draft, performance]
     if: >-
       always() && needs.check.result == 'success' &&
+      (needs.review.result == 'success' || needs.review.result == 'skipped') &&
       (needs.propose.result == 'success' || needs.propose.result == 'skipped') &&
+      (needs.performance.result == 'success' || needs.review.outputs.approved == '' || needs.propose.outputs.patch == 'true') &&
       (needs.draft.result == 'success' || needs.draft.result == 'skipped') &&
       !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
     concurrency:
@@ -121,5 +241,6 @@ jobs:
           python-version: '3.13'
       - run: python scripts/finish-automation.py
         env:
+          REVIEWED_HEAD: ${{ needs.performance.result == 'success' && needs.review.outputs.approved || '' }}
           UPDATE: ${{ needs.check.outputs.update }}
           GH_TOKEN: ${{ github.token }}

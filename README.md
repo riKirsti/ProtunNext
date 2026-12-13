@@ -21,7 +21,7 @@ additional checks for live services and devices. ProtunNext is independent of Pr
 
 ## Documentation
 
-- [Development](docs/development.md): architecture, APIs, tests and contribution workflow.
+- [Development](docs/development.md): architecture, APIs, compatibility tests and benchmarks.
 - [Build](docs/building.md): toolchains, features and platform artifacts.
 - [Deploy](docs/deployment.md): host integration, packaging and operational boundaries.
 - [Contributing](CONTRIBUTING.md) and [security reporting](SECURITY.md).

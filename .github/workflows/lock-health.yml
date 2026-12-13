@@ -1,0 +1,59 @@
+name: Cargo lock health
+on:
+  schedule:
+    - cron: '24 5 * * 3'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  resolve:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.resolve.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: '1.100.0'
+      - id: resolve
+        run: python3 scripts/lock_health.py prepare
+        env:
+          CARGO_HOME: ${{ runner.temp }}/fresh-registry
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.resolve.outputs.changed == 'true'
+        with:
+          name: refreshed-lock
+          path: Cargo.lock
+          retention-days: 2
+          if-no-files-found: error
+  qualify:
+    needs: resolve
+    if: needs.resolve.outputs.changed == 'true'
+    concurrency:
+      group: protunnext-automated-merge
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    permissions:
+      contents: write
+      actions: write
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: refreshed-lock
+          path: ${{ runner.temp }}/refreshed-lock
+      - run: |
+          cp "$RUNNER_TEMP/refreshed-lock/Cargo.lock" Cargo.lock
+          python3 scripts/lock_health.py publish
+        env:
+          GH_TOKEN: ${{ github.token }}

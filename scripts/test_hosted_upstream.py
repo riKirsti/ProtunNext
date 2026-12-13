@@ -48,7 +48,8 @@ class HostedUpstream(unittest.TestCase):
 
         model = ["deepseek-v4.1-flash"]
         with TemporaryDirectory() as folder, chdir(folder):
-            with (patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}),
+            with (patch.object(hosted.opencode_ci.model_policy, "preflight"),
+                  patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}),
                   patch.object(hosted.subprocess, "run", side_effect=complete)):
                 self.assertTrue(hosted.run_agent("synthetic", "Synthetic task"))
                 model[0] = "wrong-model"

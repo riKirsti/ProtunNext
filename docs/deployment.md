@@ -112,21 +112,6 @@ native connection before calling `bridge.stop()`.
 
 ## Acceptance and updates
 
-Automated merges require the strict `protunnext/verified-merge` status from
-GitHub Actions on current `main`. The repository ruleset is defined in
-`.github/main-ruleset.json`. When enabling it on a new repository, first
-land the verification workflows on its default branch, then apply the ruleset
-with repository administration access:
-
-```sh
-gh api --method POST repos/OWNER/REPO/rulesets --input .github/main-ruleset.json
-```
-
-Enable GitHub Actions to create pull requests in the repository's Actions
-settings. The ruleset requires zero approving reviews. The weekly monitor
-uses the gated merge for qualifying upstream adoptions. The monthly workflow
-verifies maintenance drafts and leaves them for maintainer review.
-
 Validate the actual target OS/CPU, transport, account feature set, persistence,
 disconnect/reconnect, network changes and teardown before deployment. Preserve
 portable compiler defaults; CPU-native/PGO artifacts require separate exact-target
@@ -135,9 +120,7 @@ is a general deployment artifact. Keep dependencies locked and verify vendor
 provenance when updating. Use `cargo run --locked -- verify-parity` to check
 the requirements ledger for complete live service and device verification.
 
-The **Publish source release** workflow uses the stable Cargo version,
-`verify-code-parity`, the frozen API contract check, repository and vendor
-checks, and successful platform and linked-erasure runs on the exact `main`
-commit. Live parity is a deployment qualification. Use the workflow with
-publication disabled to check eligibility. Enable publication after reviewing
-the qualified commit and release version. GitHub supplies the tagged source archives.
+Verify the source release against the stable Cargo version, implementation
+coverage, frozen API contracts, vendor hashes, platform tests and linked
+erasure checks for the exact source commit. Verify live service and device
+behavior separately on each deployment target.

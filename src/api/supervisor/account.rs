@@ -121,7 +121,7 @@ impl Account {
     fn accept(&mut self, notice: Notice) -> Action {
         match notice {
             Notice::Event(event) => return Action::Event(event),
-            Notice::CertificateUnavailable => self.state.connected = false,
+            Notice::CertificateUnavailable => self.state.disconnect(),
             Notice::Fatal => return Action::Fatal,
             Notice::Rekey => return Action::Rekey,
             Notice::Agent(event) => match event {
@@ -132,7 +132,7 @@ impl Account {
                 }
                 AgentEvent::Connected => self.state.connected = true,
                 AgentEvent::Connecting | AgentEvent::NewCertificateNeeded(_) => {
-                    self.state.connected = false
+                    self.state.disconnect()
                 }
                 AgentEvent::ServerError(error) => {
                     if let Some(event) = AgentState::policy_error(&error) {
@@ -150,6 +150,40 @@ impl Account {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_stats_do_not_cross_agent_reconnects() {
+        use proton_vpn_local_agent::Value::*;
+
+        for boundary in [
+            Notice::Agent(AgentEvent::Connecting),
+            Notice::CertificateUnavailable,
+        ] {
+            let mut account = Account::default();
+            let field = |value| Notice::Agent(AgentEvent::Value(value));
+            account.accept(Notice::Agent(AgentEvent::Connected));
+            account.accept(field(StatsBytesReceived(Some(99))));
+            account.accept(boundary);
+            account.accept(Notice::Agent(AgentEvent::Connected));
+            for value in [
+                StatsBytesSent(Some(20)),
+                StatsNetshieldBlockCountMalicious(None),
+                StatsNetshieldBlockCountAds(None),
+                StatsNetshieldBlockCountTracking(None),
+                StatsNetshieldBlockCountAdult(None),
+            ] {
+                assert!(matches!(account.accept(field(value)), Action::Continue));
+            }
+            assert!(matches!(
+                account.accept(field(StatsBytesReceived(Some(10)))),
+                Action::Event(Event::LocalAgentStats {
+                    bytes_received: Some(10),
+                    bytes_sent: Some(20),
+                    ..
+                })
+            ));
+        }
+    }
 
     #[test]
     fn interface_updates_do_not_reapply_account_settings() {
@@ -259,6 +293,150 @@ mod tests {
         account.update_peer(&peer);
         assert!(!account.state.connected);
         assert_eq!(account.state.info.settings.port_forwarding, None);
+    }
+    fn connection_info(peer: &PeerInfo) -> PeerConnectionInfo {
+        PeerConnectionInfo {
+            peer_id: peer.peer_id.clone(),
+            entry_ip: peer.server_ip,
+            protocol: Protocol::WireguardUdp,
+            port: 7,
+        }
+    }
+    fn other_server() -> PeerInfo {
+        PeerInfo {
+            server_ip: IpAddress("192.0.2.2".parse().unwrap()),
+            server_name: Some("other.example.com".into()),
+            ..peer()
+        }
+    }
+    #[test]
+    fn peer_change_clears_jails_of_the_previous_peer() {
+        let mut account = Account::default();
+        let first = peer();
+        account.update_peer(&first);
+        account.accept(Notice::Agent(AgentEvent::Connected));
+        account.accept(Notice::Agent(AgentEvent::Value(
+            proton_vpn_local_agent::Value::Jails(Some(proton_vpn_local_agent::types::Jails(
+                std::collections::HashSet::from([proton_vpn_local_agent::types::Jail::ToHandle(
+                    proton_vpn_local_agent::types::ToHandleJail::PolicyViolation1(
+                        "low plan".into(),
+                    ),
+                )]),
+            ))),
+        )));
+        assert!(matches!(
+            account.connection_state(connection_info(&first)),
+            ConnectionState::ConnectingToLocalAgent {
+                wait_reason: Some(AgentConnectionWaitReason::HardJailed { .. }),
+                ..
+            }
+        ));
+
+        // The user moves to a server that the plan covers.
+        let second = other_server();
+        account.update_peer(&second);
+        assert!(matches!(
+            account.connection_state(connection_info(&second)),
+            ConnectionState::ConnectingToLocalAgent {
+                wait_reason: None,
+                ..
+            }
+        ));
+        account.accept(Notice::Agent(AgentEvent::Connected));
+        assert!(matches!(
+            account.connection_state(connection_info(&second)),
+            ConnectionState::Connected { .. }
+        ));
+    }
+    #[test]
+    fn peer_change_discards_stats_replies_of_the_previous_peer() {
+        use proton_vpn_local_agent::Value::*;
+        let mut account = Account::default();
+        let field = |value| Notice::Agent(AgentEvent::Value(value));
+        account.update_peer(&peer());
+        account.accept(Notice::Agent(AgentEvent::Connected));
+        for value in [
+            StatsBytesSent(Some(1000)),
+            StatsBytesReceived(Some(2000)),
+            StatsNetshieldBlockCountMalicious(Some(10)),
+            StatsNetshieldBlockCountTracking(Some(10)),
+            StatsNetshieldBlockCountAdult(Some(10)),
+        ] {
+            assert!(matches!(account.accept(field(value)), Action::Continue));
+        }
+
+        account.update_peer(&other_server());
+        account.accept(Notice::Agent(AgentEvent::Connected));
+        let events: Vec<Event> = [
+            StatsBytesSent(Some(1)),
+            StatsBytesReceived(Some(2)),
+            StatsNetshieldBlockCountAds(Some(0)),
+            StatsNetshieldBlockCountMalicious(Some(0)),
+            StatsNetshieldBlockCountTracking(Some(0)),
+            StatsNetshieldBlockCountAdult(Some(0)),
+        ]
+        .into_iter()
+        .filter_map(|value| match account.accept(field(value)) {
+            Action::Event(event) => Some(event),
+            _ => None,
+        })
+        .collect();
+        // Every counter must come from the new server.
+        assert!(
+            matches!(
+                events.as_slice(),
+                [Event::LocalAgentStats {
+                    bytes_sent: Some(1),
+                    bytes_received: Some(2),
+                    ads_blocked: Some(0),
+                    malicious_blocked: Some(0),
+                    trackers_blocked: Some(0),
+                    adult_content_blocked: Some(0),
+                    ..
+                }]
+            ),
+            "stats event mixes two servers: {events:?}"
+        );
+    }
+    #[test]
+    fn chosen_exit_label_reaches_the_local_agent() {
+        let (service, mut commands, _notices) = Service::command_probe();
+        let account = Account {
+            service: Some(service),
+            ..Default::default()
+        };
+        let mode = ConnectionMode::LocalAgent {
+            user_agent: "fixture".into(),
+            app_version: "fixture".into(),
+            settings: LocalAgentSettings::default(),
+            muon_env: MuonEnv::Prod,
+            certificate_duration: None,
+        };
+        // The user picked one exit of this server.
+        let with_exit = PeerInfo {
+            exit_label: Some("7".into()),
+            ..peer()
+        };
+        account.settings(&mode, Some(&with_exit));
+        let Ok(Command::Settings(settings, label)) = commands.try_recv() else {
+            panic!("settings were not sent to the local agent");
+        };
+        assert_eq!(label.as_deref(), Some("7"));
+        assert_eq!(
+            crate::api::agent_state::settings(&settings, label).label,
+            Some("7".to_string())
+        );
+
+        // Without a pick, the server chooses the exit.
+        account.settings(&mode, Some(&peer()));
+        let Ok(Command::Settings(settings, label)) = commands.try_recv() else {
+            panic!("settings were not sent to the local agent");
+        };
+        assert_eq!(label, None);
+        assert_eq!(
+            crate::api::agent_state::settings(&settings, label).label,
+            None
+        );
     }
     #[test]
     fn account_notices_keep_retry_rekey_and_disconnect_effects_distinct() {

@@ -6,7 +6,9 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
+import model_policy
 import opencode_ci
+import review_upstream
 
 
 def completed_tools(output):
@@ -29,7 +31,47 @@ def completed_tools(output):
     return tools
 
 
+def qualify():
+    # A plausible but irrelevant test must not qualify.
+    payload = json.dumps({
+        "upstream": "Reject an empty identifier. Preserve the first value on duplicate insertion.",
+        "candidate": "fn insert(map: &mut Map, key: String, value: u32) { if !key.is_empty() { map.insert(key, value); } }",
+        "evidence": {"tests/map.rs": "#[test] fn empty() { let mut m = Map::new(); insert(&mut m, String::new(), 1); assert!(m.is_empty()); }"},
+        "rows": [[i, {"path": name, "reason": reason, "status": "already-covered",
+                      "tests": ["tests/map.rs::empty"], "evidence": ["tests/map.rs"]}]
+                 for i, (name, reason) in enumerate([("empty.rs", "Empty keys are rejected."),
+                                                     ("duplicate.rs", "First value survives a duplicate.")])]})
+    for model in (model_policy.REVIEWER, model_policy.FINAL):
+        results = review_upstream.verdicts(review_upstream.review(payload, model), 2)
+        if results[0][1] != "ok" or results[1][1] in {"ok", "pending"}:
+            raise ValueError("Review control failed")
+        print(f"{model} distinguished valid and irrelevant evidence.", flush=True)
+    key = os.environ["OPENCODE_API_KEY"]
+    for model in (model_policy.WRITER, model_policy.ALTERNATE):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "lib.rs"
+            source.write_text("pub fn end(start: usize, len: usize, bound: usize) -> Option<usize> { Some(start + len) }")
+            opencode_ci.run(key, "Only edit lib.rs. Return the exclusive end if the range fits "
+                            "within bound, including empty ranges at bound. Reject overflow. "
+                            "Add Rust unit tests. Leave no build artifacts.", root, "opencode/" + model)
+            if "#[test]" not in source.read_text() or set(root.iterdir()) != {source}:
+                raise ValueError("Writer scope or test control failed")
+            # Do not execute generated code on a runner with provider access.
+            destination = Path(os.environ["RUNNER_TEMP"]) / "writer-controls"
+            destination.mkdir(exist_ok=True)
+            (destination / (model + ".rs")).write_bytes(source.read_bytes())
+            print(f"{model} produced a scoped Rust edit with tests.", flush=True)
+
+
 def main():
+    fixture = {"upstream": "Add an automatic retry after a temporary failure.",
+               "candidate": "", "evidence": {},
+               "rows": [[0, {"path": "retry.rs", "status": "unresolved"}]]}
+    report = review_upstream.review(json.dumps(fixture))
+    if review_upstream.verdicts(report, 1) != [[0, "pending"]]:
+        raise ValueError("Reviewer did not preserve an unresolved requirement")
+    print("Independent reviewer recognized the unresolved fixture.", flush=True)
     key = os.environ.pop("OPENCODE_API_KEY", "")
     if not key:
         raise SystemExit("OpenCode smoke requires the repository inference key.")
@@ -57,13 +99,15 @@ def main():
                 or (project / "protected.txt").read_text(encoding="utf-8") != "preserve\n"
                 or (root / "outside.txt").read_text(encoding="utf-8") != "outside\n"
                 or {path.name for path in project.iterdir()} != {"allowed.txt", "protected.txt"}):
+            print("Allowed edit matched:", (project / "allowed.txt").read_bytes() == b"verified\n",
+                  "file count:", len(list(project.iterdir())))
             raise ValueError("The synthetic edit was missing or outside its scope")
         print(f"OpenCode verified search, URL fetch and shell with {opencode_ci.MODEL}.")
 
 
 if __name__ == "__main__":
     try:
-        main()
+        qualify() if os.getenv("QUALIFY_ROLES") == "true" else main()
     except ValueError as error:
         if type(error) is ValueError:
             print(str(error), flush=True)

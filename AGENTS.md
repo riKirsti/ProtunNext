@@ -24,6 +24,8 @@
 
 ## Preserve contracts and verify changes
 
+- Limit documentation and comments to source behavior, development, builds,
+  tests and deployment.
 - Preserve public APIs, platform contracts, account features and verification gates.
   Source releases use the publishing workflow. Report live deployment evidence separately.
 - Preserve bounded ownership, authentication/replay checks, erasure, descriptor

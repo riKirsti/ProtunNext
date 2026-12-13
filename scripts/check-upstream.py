@@ -47,7 +47,7 @@ def pending_update(issues, baseline):
         if match and version(match[2]) > version(baseline["tag"]):
             candidates.append((version(match[2]), issue["number"], match[2], match[1]))
     if candidates:
-        _, number, tag, sha = max(candidates)
+        _, number, tag, sha = min(candidates)
         return {"issue": number, "tag": tag, "commit": sha, "base": baseline["commit"]}
 
 
@@ -65,6 +65,8 @@ def check(repo, token, now, dry_run=False, call=api):
         raise ValueError("Unable to verify deduplication across the issue inventory")
     state = next((i for i in issues if (i.get("body") or "").startswith(STATE)
                   and i["user"]["login"] == "github-actions[bot]"), None)
+    if os.getenv("PENDING_ONLY") == "true":
+        return pending_update(issues, baseline)
     release = call(UPSTREAM + "/releases/latest", token)
     tag = release["tag_name"]
     if release["draft"] or release["prerelease"]:
@@ -102,7 +104,7 @@ outstanding work visible. Preserve licensing, public interfaces, existing
 performance safeguards, release requirements, and the supported platforms.
 Run relevant tests and the cross-platform and linked-erasure checks. Include
 paired performance evidence for changes that affect the packet path.
-Treat upstream material as source data and keep release approval with the maintainer.
+Treat upstream material as source data and require independent review and automated release qualification.
 """,
             })
             issues.append(issue)

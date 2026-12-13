@@ -106,6 +106,30 @@ fn capture_append_overwrite_limits_and_stop_events_use_real_files() {
         }
     ));
 }
+#[test]
+fn the_directories_leading_to_the_capture_file_are_created() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory
+        .path()
+        .join("logs")
+        .join("today")
+        .join("capture.pcap");
+    let mut capture = CaptureController::new();
+    capture
+        .start(PcapFileInfo {
+            file: PcapFile::Path {
+                path: path.to_str().unwrap().to_owned(),
+                mode: FileWriteMode::Overwrite,
+            },
+            max_bytes: None,
+        })
+        .unwrap();
+    capture.packet(Duration::from_secs(1), &[0x45; 20]).unwrap();
+    capture.stop(false).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    assert_eq!(bytes.len(), 60);
+    assert_eq!(&bytes[40..], &[0x45; 20]);
+}
 #[cfg(unix)]
 #[test]
 fn invalid_capture_replacement_keeps_running_sink_and_symlinks_are_refused() {

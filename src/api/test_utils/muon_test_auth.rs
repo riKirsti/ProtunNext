@@ -267,4 +267,26 @@ mod tests {
             });
         peer.join().unwrap();
     }
+    #[test]
+    fn the_login_jar_keeps_the_cookie_the_api_sends_last() {
+        use muon::cookie_store::CookieStore as _;
+        let url = url::Url::parse("https://vpn-api.proton.me/").unwrap();
+        let mut jar = Jar::default();
+        for cookie in ["Session-Id=old", "Tag=kept", "Session-Id=new"] {
+            jar.set(cookie_store::Cookie::parse(cookie, &url).unwrap(), &url);
+        }
+        let mut cookies: Vec<_> = jar
+            .get(&url)
+            .iter()
+            .map(|cookie| (cookie.name().to_owned(), cookie.value().to_owned()))
+            .collect();
+        cookies.sort();
+        assert_eq!(
+            cookies,
+            [
+                ("Session-Id".to_owned(), "new".to_owned()),
+                ("Tag".to_owned(), "kept".to_owned())
+            ]
+        );
+    }
 }
