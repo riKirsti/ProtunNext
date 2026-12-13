@@ -47,6 +47,8 @@ fn parse(packet: &[u8]) -> Option<Fragment> {
 #[derive(Default)]
 pub(super) struct FragmentRoutes {
     entries: HashMap<Key, (Duration, PacketDisposition)>,
+    // Removal and replacement can leave this lower bound earlier than necessary.
+    oldest: Option<Duration>,
 }
 impl FragmentRoutes {
     pub(super) fn later(packet: &[u8]) -> bool {
@@ -68,9 +70,21 @@ impl FragmentRoutes {
         let Some(fragment) = parse(packet).filter(|f| f.first && f.more) else {
             return;
         };
-        self.entries
-            .retain(|_, (at, _)| now.saturating_sub(*at) < TIMEOUT);
+        if self
+            .oldest
+            .is_some_and(|at| now.saturating_sub(at) >= TIMEOUT)
+        {
+            self.oldest = None;
+            self.entries.retain(|_, (at, _)| {
+                if now.saturating_sub(*at) >= TIMEOUT {
+                    return false;
+                }
+                self.oldest = Some(self.oldest.unwrap_or(*at).min(*at));
+                true
+            });
+        }
         if self.entries.len() < CAPACITY || self.entries.contains_key(&fragment.key) {
+            self.oldest = Some(self.oldest.unwrap_or(now).min(now));
             self.entries.insert(fragment.key, (now, owner));
         }
     }
@@ -88,6 +102,43 @@ mod tests {
         p[9] = protocol;
         p
     }
+    #[test]
+    fn lazy_expiry_matches_full_scan_after_reuse_removal_and_clock_changes() {
+        let mut routes = FragmentRoutes::default();
+        let mut model = HashMap::new();
+        for i in 0..4096u64 {
+            let id = ((i * 17) % 37) as u16;
+            let now = Duration::from_secs(i / 8 + (i % 13));
+            let first = packet(id, 17, 0x2000);
+            let key = parse(&first).unwrap().key;
+            if i % 3 != 0 {
+                let owner = if i % 2 == 0 {
+                    PacketDisposition::Private
+                } else {
+                    PacketDisposition::Customer
+                };
+                model.retain(|_, (at, _)| now.saturating_sub(*at) < TIMEOUT);
+                model.insert(key, (now, owner));
+                routes.remember(&first, now, owner);
+            } else {
+                let expected = model
+                    .remove(&key)
+                    .filter(|(at, _)| now.saturating_sub(*at) < TIMEOUT);
+                assert_eq!(
+                    routes.lookup(&packet(id, 17, 1), now),
+                    expected.map(|(_, owner)| owner)
+                );
+            }
+            assert!(model == routes.entries);
+            assert!(
+                routes
+                    .entries
+                    .values()
+                    .all(|(at, _)| routes.oldest.is_some_and(|bound| bound <= *at))
+            );
+        }
+    }
+
     #[test]
     fn expiry_protocol_isolation_and_terminal_fragment_release() {
         let mut routes = FragmentRoutes::default();
