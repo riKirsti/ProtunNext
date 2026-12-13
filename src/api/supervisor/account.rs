@@ -155,33 +155,54 @@ mod tests {
     fn partial_stats_do_not_cross_agent_reconnects() {
         use proton_vpn_local_agent::Value::*;
 
-        for boundary in [
-            Notice::Agent(AgentEvent::Connecting),
-            Notice::CertificateUnavailable,
-        ] {
-            let mut account = Account::default();
-            let field = |value| Notice::Agent(AgentEvent::Value(value));
-            account.accept(Notice::Agent(AgentEvent::Connected));
-            account.accept(field(StatsBytesReceived(Some(99))));
-            account.accept(boundary);
-            account.accept(Notice::Agent(AgentEvent::Connected));
-            for value in [
-                StatsBytesSent(Some(20)),
-                StatsNetshieldBlockCountMalicious(None),
+        let sample = |v| {
+            [
+                StatsBytesReceived(Some(v)),
+                StatsBytesSent(Some(v)),
+                StatsNetshieldBlockCountMalicious(Some(v)),
                 StatsNetshieldBlockCountAds(None),
-                StatsNetshieldBlockCountTracking(None),
-                StatsNetshieldBlockCountAdult(None),
+                StatsNetshieldBlockCountTracking(Some(v)),
+                StatsNetshieldBlockCountAdult(Some(v)),
+            ]
+        };
+        let field = |value| Notice::Agent(AgentEvent::Value(value));
+        for mask in 1..63 {
+            for boundary in [
+                Notice::Agent(AgentEvent::Connecting),
+                Notice::CertificateUnavailable,
             ] {
-                assert!(matches!(account.accept(field(value)), Action::Continue));
+                let mut account = Account::default();
+                account.accept(Notice::Agent(AgentEvent::Connected));
+                for (i, value) in sample(99).into_iter().enumerate() {
+                    if mask & (1 << i) != 0 {
+                        assert!(matches!(account.accept(field(value)), Action::Continue));
+                    }
+                }
+                account.accept(boundary);
+                account.accept(Notice::Agent(AgentEvent::Connected));
+                // Deliver the missing fields first so any surviving old field is observable.
+                let mut fresh = sample(10).into_iter().enumerate().collect::<Vec<_>>();
+                fresh.sort_by_key(|(i, _)| mask & (1 << i) != 0);
+                for (n, (_, value)) in fresh.into_iter().enumerate() {
+                    let action = account.accept(field(value));
+                    if n < 5 {
+                        assert!(matches!(action, Action::Continue));
+                    } else {
+                        assert!(matches!(
+                            action,
+                            Action::Event(Event::LocalAgentStats {
+                                bytes_received: Some(10),
+                                bytes_sent: Some(10),
+                                malicious_blocked: Some(10),
+                                ads_blocked: None,
+                                trackers_blocked: Some(10),
+                                adult_content_blocked: Some(10),
+                                ..
+                            })
+                        ));
+                    }
+                }
             }
-            assert!(matches!(
-                account.accept(field(StatsBytesReceived(Some(10)))),
-                Action::Event(Event::LocalAgentStats {
-                    bytes_received: Some(10),
-                    bytes_sent: Some(20),
-                    ..
-                })
-            ));
         }
     }
 
