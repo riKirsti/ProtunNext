@@ -66,22 +66,42 @@ jobs:
     needs: check
     if: needs.check.outputs.update != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 90
     permissions:
+      actions: read
       contents: read
     outputs:
       approved: ${{ steps.audit.outputs.approved }}
+      head: ${{ steps.audit.outputs.head }}
+      repeat: ${{ steps.audit.outputs.repeat }}
       gaps: ${{ steps.audit.outputs.gaps }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Restore advisory verdicts from the last main run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=upstream-advice
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=30" \
+            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")][0].workflow_run.id // empty')
+          if test -n "$run"; then
+            gh run download "$run" -n "$name" -D "$RUNNER_TEMP/prior"
+            cp "$RUNNER_TEMP/prior/advice.json" "$RUNNER_TEMP/advice.json"
+          fi
       - id: audit
         run: python3 scripts/review_upstream.py
         env:
           UPDATE: ${{ needs.check.outputs.update }}
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.audit.outputs.head != ''
+        with:
+          name: upstream-advice
+          path: ${{ runner.temp }}/advice.json
+          retention-days: 60
   propose:
     needs: [check, review]
     timeout-minutes: 55
@@ -105,6 +125,8 @@ jobs:
       - uses: ./.github/actions/setup-opencode
       - id: proposal
         env:
+          REVIEW_HEAD: ${{ needs.review.outputs.head }}
+          REVIEW_REPEAT: ${{ needs.review.outputs.repeat }}
           REVIEW_GAPS: ${{ needs.review.outputs.gaps }}
           UPDATE: ${{ needs.check.outputs.update }}
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}

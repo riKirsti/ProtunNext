@@ -32,137 +32,19 @@ reviewed fixture; a deliberate contract change requires explicit compatibility
 review and a matching checksum update. Line-ending differences between hosts do
 not change its identity.
 
-## Upstream release updates
+## Compatibility tests
 
-The **Upstream release monitor** checks ProtonVPN every Sunday at 01:00 UTC.
-A closed workflow-owned issue records the last check. Manual dispatch checks
-immediately and defaults to a dry run. Each new
-stable upstream commit gets one tracking issue, even when the check is retried.
+Compare the pinned upstream commits when changing the compatibility index.
+For each new upstream test, record the behavior and its downstream regression
+test in `tests/fixtures/upstream-adoption.json`. Use the upstream line ID
+as the key in `behaviors`. Include a specific `reason` and a `test` from the
+file's `tests` list, or explain the `exclusion` for that scenario. Valid
+categories are `sample`, `platform`, `engine` and `test-harness`.
 
-The monitor can prepare a draft on GitHub-hosted runners. Proposal generation
-uses the credential configured for the proposal job. If the credential is
-unavailable, the tracking issue still records the update. The next Sunday run
-can resume from an existing draft branch. Closing the tracking issue stops
-proposal retries. The proposal job has read-only repository permissions. A separate completion job dispatches platform and linked-erasure
-checks on the bot PR's exact head. Once version alignment and both checks pass,
-it marks the PR ready and merges it through GitHub. Failed checks leave the
-proposal pending. The monitor dispatches checks again on the merged main
-commit before starting the source publisher. If publication fails after the
-merge, a later monitor run retries the missing release.
-
-Review the upstream-to-upstream diff and map each change against ProtunNext.
-Record implemented changes, behavior already covered, platform-specific
-differences and outstanding work in the update PR. Update the adopted tag,
-commit and compatibility contracts together after reviewing the applicable
-changes. Set the Cargo package and lockfile to the adopted tag's version.
-CI verifies that the three version records agree and that the tag resolves to
-the recorded upstream commit. For unattended adoption, the monitor enumerates
-changed upstream files from the two Git commits. The draft records one
-disposition for each file in `tests/fixtures/upstream-adoption.json`, with a
-reason and downstream file references. Ported entries cite a file changed
-by the proposal. Version metadata cannot serve as evidence. Incomplete
-coverage keeps the proposal pending, and the monitor rechecks the record
-before automatic publication. Run platform and erasure checks and use paired
-measurements for packet-path changes. See the [release procedure](deployment.md#acceptance-and-updates)
-after merging.
-
-Retain existing module paths, generated binding contracts, feature combinations
-and host ownership rules. Review any contract fixture change explicitly. One
-refactor stage belongs in each PR, with scope and acceptance checks reviewed
-before starting the next stage.
-
-### Independent adoption review
-
-The Sunday 01:00 UTC run checks for releases and resumes open work. Without
-a pending update no model is invoked. The reviewer comparison is manual only.
-Scheduled independent inference waits for a structurally complete proposal.
-A new proposal cannot qualify on its first pass. A separate read-only
-job examines the previous head and sends a text-only comparison to GPT-6 Luna
-with high reasoning. Each stateless request is limited to 225,000 encoded
-bytes and 24,000 output tokens to stay below the long-context price tier.
-Only numbered verdicts reach the writer. The merge job requires an
-independent pass on the exact head, the current main base and both verification
-workflows. A change to the proposal invalidates the previous review.
-
-For each ported or covered Rust, Kotlin or Swift row, include a nonempty
-`tests` list with entries like `tests/example.rs::test_name`. Exclusions require
-an `exclusion` category of `sample`, `platform`, `engine` or `test-harness`.
-A name check establishes that the function exists. The independent review
-checks relevance and CI compiles and exercises the applicable suites.
-
-Before inference, compare every listed text tariff tier to the fixed reference
-in `scripts/model_policy.py`. Prices are in USD per million tokens. Missing or
-over-budget tariffs block inference. These are unit price limits, not a total
-spend cap. The first-party catalog is checked separately for each session.
-Never publish prompts, session exports, API keys or raw model replies.
-
-A read-only Linux runner measures the reviewed head against the same base
-with the existing framing and tunnel harnesses. The exact-head merge check
-requires a successful decision. Raw paired results stay in Actions for seven days.
-
-The Wednesday 05:24 UTC Cargo lock check uses no model.
-It uses a fresh registry cache and requires a matching
-index entry for every crates.io package. If any are withdrawn, it requests
-targeted updates and rechecks the resulting lock. A separate job publishes the
-lockfile-only draft and runs the same platform and erasure checks before merge.
-
-## Scheduled maintenance
-
-The **Monthly maintenance** workflow runs on the 25th of each month at 02:00 UTC
-on GitHub-hosted runners. Manual dispatch defaults to preview, which evaluates
-the stages without creating drafts, publishing a release or recording a completed
-cycle. Each proposal uses the base commit's `AGENTS.md`.
-
-The runner checks scope, formats Rust once, and verifies repository hygiene,
-vendor hashes and compatibility. A performance proposal names its target
-platform, workload, metric and hypothesis before measurement. The declared
-workload selects the benchmark regardless of the source files changed.
-Framing can target any qualification platform. Download workloads cover
-UDP, TCP and Stealth on Linux x64 and ARM64. A repeatable gain on the declared
-target is required to start full qualification.
-
-For an unsupported workload, the decision records that benchmark review is
-pending. The proposal artifact carries the reproduction notes and any separate
-benchmark or optimization patch. A maintainer can review and integrate the
-benchmark into the trusted harness before a later run qualifies the change.
-The proposal job logs stage durations and has a 60-minute limit.
-
-Candidate validation checks portable framing on Linux x64 and ARM64, Windows
-and macOS. Linux additionally compares verified 2 GiB kernel TCP downloads
-through the production WireGuard UDP, TCP and Stealth worker in disposable
-user and network namespaces on unprivileged runners. The runtime sees only
-its sandbox filesystem, two executables, and the TUN device. Each transport
-runs one IPv4 HTTP flow and eight IPv6 HTTPS flows. Both builds use the trusted
-base harness and reuse the baseline peer and load generator.
-Reports include download speed, CPU time per payload byte, CPU use and peak
-worker memory. The samples represent synthetic Linux traffic.
-
-Both benchmark layers collect four A/A controls and eight alternating A/B
-pairs. The fixed regression margins are 5% for throughput and CPU per byte
-and 10% for peak memory, with a 2 MiB minimum margin for Linux download RSS
-to account for process-to-process variation. Qualification must reproduce a
-gain of at least 5% on the declared platform, workload and metric, also
-clearing twice the A/A spread. All measured platforms and workloads keep
-their regression thresholds. Refactors require non-regression evidence.
-A throughput gain also needs
-headroom in the fixed peer and load generator. That headroom does not affect
-CPU time per verified byte. Short or unstable measurements are inconclusive.
-An inconclusive platform measurement gets one retry on a fresh runner with
-the same patch, reusing measurements whose controls passed. An interrupted
-qualification can retry once. An inconclusive initial screen ends that
-candidate. Other stages can still qualify. The next scheduled run is on the
-25th, regardless of the previous outcome.
-
-In the pilot, the workflow opens draft PRs for independently qualified
-proposals and runs the full platform and linked-erasure workflows against
-each exact head. The draft stays open for maintainer review. If `main` moves
-after runtime measurements, the proposal needs fresh evidence. The decision
-artifact lists each stage's checks, measured result and qualification outcome.
-Maintenance preserves the package version. The upstream monitor publishes
-when a new upstream version has been adopted.
-
-The report counts merged branches without open PRs. Keep personal information,
-real device data and account data out of proposal prompts, logs and artifacts.
+Cite a Rust or Android unit test as `path::function`. Verify that the test
+exercises the required behavior and passes on a supported target. Ignored
+tests and successful compilation alone do not establish runtime coverage.
+For a reproducible regression, check that the test fails before the fix.
 
 ## Architecture
 
@@ -274,29 +156,36 @@ not VPN download speed. Native host CI retains reports separately from platform
 build checks. The ARM64 measurement is native Linux, not execution of the
 musl/router artifact. Reports belong in ignored build output and CI artifacts.
 
-For runtime-changing PRs, also compare verified end-to-end downloads for UDP,
-TCP and Stealth, using matched toolchains/features, network conditions, repeated
-A/A controls and balanced baseline/candidate order. Include CPU, peak memory,
-download speed and test/build identities in the PR. Use representative
-isolated hardware when claiming device-specific results. Keep private
-configuration and device identifiers out of public reports. Establish workload-specific
-regression limits from measured variability; framing noise is not a VPN limit.
-Unavailable live/device evidence remains unverified.
+### Runtime comparison
 
-## Changes and privacy
+Candidate validation checks portable framing on Linux x64 and ARM64, Windows
+and macOS. Linux additionally compares verified 2 GiB kernel TCP downloads
+through the production WireGuard UDP, TCP and Stealth worker in disposable
+user and network namespaces on unprivileged runners. The runtime sees only
+its sandbox filesystem, two executables, and the TUN device. Each transport
+runs one IPv4 HTTP flow and eight IPv6 HTTPS flows. Both builds use the trusted
+base harness and reuse the baseline peer and load generator.
+Reports include download speed, CPU time per payload byte, CPU use and peak
+worker memory. The samples represent synthetic Linux traffic.
 
-Keep APIs, wire formats, key/session/replay ownership, partial-write ownership,
-bounded memory and descriptor ABIs intact. Add meaningful regressions when
-changing behavior. See [contribution guidance](../CONTRIBUTING.md).
+Both benchmark layers collect four A/A controls and eight alternating A/B
+pairs. The fixed regression margins are 5% for throughput and CPU per byte
+and 10% for peak memory, with a 2 MiB minimum margin for Linux download RSS
+to account for process-to-process variation. Qualification must reproduce a
+gain of at least 5% on the declared platform, workload and metric, also
+clearing twice the A/A spread. All measured platforms and workloads keep
+their regression thresholds. Refactors require non-regression evidence.
+A throughput gain also needs
+headroom in the fixed peer and load generator. That headroom does not affect
+CPU time per verified byte. Short or unstable measurements are inconclusive.
 
-Do not commit local machine paths, personal emails, real device/account data,
-private configurations, captures or build/profiling output. Use documentation
-address ranges and clearly marked synthetic fixtures. Keep legitimate project
-identifiers and required third-party copyright/license notices intact.
-Repository hygiene checks inspect project-owned text and local Markdown links;
-they are not a complete secret scanner or a purge of Git/GitHub history.
+## Source and test fixtures
 
-The vendored snapshot is checksum-pinned by `UPSTREAM.json`; only its three
-declared extension files differ from the registry archive. Keep upstream files,
-licenses, notices and the patch together. Performance research has concluded;
-new experiments require an explicit request rather than a maintenance cleanup.
+Preserve public APIs, wire formats, key and session ownership, replay checks,
+partial writes, memory bounds and descriptor ABIs. Use documentation address
+ranges and synthetic credentials for tests. Keep private configuration,
+captures and profiling output outside the source tree.
+
+The vendored snapshot is checksum-pinned by `UPSTREAM.json`. Only the three
+declared extension files differ from the registry archive. Keep the patch,
+licenses and notices together with the upstream files.
