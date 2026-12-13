@@ -99,6 +99,12 @@ class ConnectionManager internal constructor(private val context: Context) {
         ProtunNextCore.instance!!.clearCertificate(userId)
         if (bound) dispatch { it.invalidateCertificate(userId) }
     }
+    fun decideLocalServiceConnection(requestId: ULong, accepted: Boolean) = main.post {
+        service?.native { localServiceDecideConnectionAccepted(requestId, accepted) }
+    }
+    fun setLocalServiceDnsServer(ip: String, port: UShort) = main.post {
+        service?.native { localServiceSetOutOfTunnelDnsServer(ip, port) }
+    }
     fun requestStats() = main.post { dispatch { it.native { requestStats() } } }
     fun requestLocalAgentStats() = main.post { dispatch { it.native { requestLocalAgentStats() } } }
     fun debugLog() = main.post { dispatch { it.native { debugLog() } } }

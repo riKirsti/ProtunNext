@@ -2519,9 +2519,9 @@ dependencies = [
 
 [[package]]
 name = "proton-vpn-rcrl"
-version = "2.0.0"
+version = "2.1.0"
 source = "sparse+https://rust-registry.proton.me/index/"
-checksum = "c07f202f57226124d264b7cd5fe048b4f08b108e362cddb2417ec9322fbf34ca"
+checksum = "e33f122cce0f5fc5b83f036569481e69b86172b0786a039eca0e5397b500cf29"
 dependencies = [
  "derive_more 2.1.1",
  "futures",
@@ -2535,7 +2535,7 @@ dependencies = [
 
 [[package]]
 name = "protun-next"
-version = "3.0.5"
+version = "4.0.1"
 dependencies = [
  "base64",
  "cookie_store",

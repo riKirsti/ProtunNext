@@ -209,6 +209,18 @@ fn fork_needed(notices: &mpsc::SyncSender<Notice>) {
         error: ErrorEvent::ForkSelectorNeeded,
     }));
 }
+pub(crate) fn refresh_settings(
+    certificate_duration: Option<CertificateDuration>,
+) -> CertificateRefreshSettings {
+    let mut cert_settings = CertificateRefreshSettings::new("ProtunNext");
+    cert_settings.duration = certificate_duration.map(|duration| match duration {
+        CertificateDuration::Seconds { count } => CertificateApiDuration::Seconds(count),
+        CertificateDuration::Minutes { count } => CertificateApiDuration::Minutes(count),
+        CertificateDuration::Hours { count } => CertificateApiDuration::Hours(count),
+        CertificateDuration::Days { count } => CertificateApiDuration::Days(count),
+    });
+    cert_settings
+}
 async fn run(
     network: InternalConnector,
     mode: ConnectionMode,
@@ -254,13 +266,7 @@ async fn run(
         .register_sdk(proton_vpn_rcrl::sdk())
         .build()
         .map_err(|_| Error::Invalid("account client configuration"))?;
-    let mut cert_settings = CertificateRefreshSettings::new("ProtunNext");
-    cert_settings.duration = certificate_duration.map(|duration| match duration {
-        CertificateDuration::Seconds { count } => CertificateApiDuration::Seconds(count),
-        CertificateDuration::Minutes { count } => CertificateApiDuration::Minutes(count),
-        CertificateDuration::Hours { count } => CertificateApiDuration::Hours(count),
-        CertificateDuration::Days { count } => CertificateApiDuration::Days(count),
-    });
+    let cert_settings = refresh_settings(certificate_duration);
     let saved = match material::load_certificate(cache.as_ref()) {
         Ok(saved) => saved,
         Err(_) => {

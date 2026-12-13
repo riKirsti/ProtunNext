@@ -129,9 +129,23 @@ impl std::fmt::Debug for CookiesStore {
 impl muon::cookie_store::CookieStore for CookiesStore {
     fn set(
         &mut self,
-        _: cookie_store::Cookie,
+        cookie: cookie_store::Cookie,
         _: &url::Url,
     ) -> muon::cookie_store::CookieStoreSetResult {
+        use zeroize::{Zeroize, Zeroizing};
+        let mut current = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let jar = current.get_or_insert_with(|| Zeroizing::new(Cookies { items: Vec::new() }));
+        jar.items.retain_mut(|item| {
+            if item.name.eq_ignore_ascii_case(cookie.name()) {
+                item.zeroize();
+                return false;
+            }
+            true
+        });
+        jar.items.push(Cookie {
+            name: cookie.name().into(),
+            value: cookie.value().into(),
+        });
         muon::cookie_store::CookieStoreSetResult::Pass
     }
     fn get<'a>(&'a self, _: &url::Url) -> Vec<cookie_store::RawCookie<'a>> {
@@ -215,6 +229,28 @@ pub fn environment(env: &MuonEnv) -> Result<muon::Environment> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rotated_cookie_replaces_all_case_variants() {
+        use muon::cookie_store::CookieStore as _;
+        let url = url::Url::parse("https://api.example.test/").unwrap();
+        let mut jar = CookiesStore::default();
+        for text in [
+            "Session=first",
+            "other=keep",
+            "SESSION=second",
+            "session=last",
+        ] {
+            jar.set(cookie_store::Cookie::parse(text, &url).unwrap(), &url);
+        }
+        let values = jar.get(&url);
+        assert_eq!(
+            values
+                .iter()
+                .map(|c| (c.name(), c.value()))
+                .collect::<Vec<_>>(),
+            [("other", "keep"), ("session", "last")]
+        );
+    }
     #[test]
     fn legacy_pem_headers_and_unadorned_certificates_roundtrip() {
         let der = include_bytes!("../../tests/fixtures/server-TEST-ONLY.der");

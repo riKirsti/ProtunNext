@@ -15,6 +15,14 @@ pub mod addressing;
 #[cfg(feature = "local-agent")]
 pub mod agent;
 pub mod api;
+#[cfg(feature = "local-agent")]
+mod cert_refresh;
+mod coordination;
+mod utils {
+    pub(crate) mod hash;
+    #[cfg(feature = "local-agent")]
+    pub(crate) mod time;
+}
 pub mod capture;
 pub mod config;
 #[cfg(any(unix, windows))]

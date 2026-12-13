@@ -158,7 +158,8 @@ class ProtunVpnService : VpnService() {
         val epoch = generation.incrementAndGet()
         fd.use {
             current = Connection.unixConnect(
-                next.tunnel.copy(networkAvailable = underlying != null), it.detachFd(),
+                next.tunnel.copy(networkAvailable = underlying != null,
+                    coordination = core.certificates?.let { Coordination(core.coordinator, next.userId) } ?: next.tunnel.coordination), it.detachFd(),
                 object : StateChangedCallback {
                     override fun onStateChanged(state: VpnState) {
                         if (generation.get() == epoch) core.connectionManager.nativeState(state)
@@ -169,7 +170,7 @@ class ProtunVpnService : VpnService() {
                     }
                 }, object : SocketProtector {
                     override fun protectSocket(socketFd: Int): Boolean = protectDescriptor(socketFd)
-                }, cache)
+                }, cache).also { core.active.started(next.userId, it) }
         }
         config = next
     }
@@ -182,11 +183,14 @@ class ProtunVpnService : VpnService() {
         if (config?.userId == userId) current?.invalidateCertificate()
     }
     private fun clearNative() {
+        val userId = config?.userId
         val old = current
+        old?.let { core.active.ended(it) }
         current = null
         config = null
         old?.disconnectAndWait()
         old?.destroy()
+        userId?.let { core.certificates?.connectionEnded(it) }
         generation.incrementAndGet()
         core.connectionManager.disconnected()
     }

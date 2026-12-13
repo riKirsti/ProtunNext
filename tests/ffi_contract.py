@@ -47,7 +47,7 @@ states, cache = States(), Cache()
 config = api.InitialConnectionConfig(
     peers=[], network_available=False, pcap_file=None,
     connection_mode=api.ConnectionMode.NO_LOCAL_AGENT(wg_private_key=None),
-    sni_strategy=api.SniStrategy.RANDOM,
+    sni_strategy=api.SniStrategy.RANDOM, coordination=None,
 )
 connection = api.Connection.unix_connect(config, None, states, Events(), None, cache)
 assert states.changed.wait(3), "state callback did not cross the FFI boundary"

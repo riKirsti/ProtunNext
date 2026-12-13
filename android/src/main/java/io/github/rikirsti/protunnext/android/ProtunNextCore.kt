@@ -19,6 +19,7 @@ data class Dependencies(
     val systemEvents: SystemEventHandler,
     val cacheCipher: PersistentCacheCipher? = null,
     val logger: ClientLogger? = null,
+    val certificateRefresh: CertificateRefreshConfig? = null,
     val logLevel: LogLevel = LogLevel.INFO,
 )
 
@@ -26,6 +27,23 @@ data class Dependencies(
 class ProtunNextCore private constructor(context: Context, internal val dependencies: Dependencies) {
     private val context = context.applicationContext
     internal val cache = CacheStore(this.context, dependencies.cacheCipher)
+    internal val active = ServiceLocalAgentConnections()
+    internal val coordinator by lazy { Coordinator.fileBased(this.context.noBackupFilesDir.absolutePath) }
+    internal val certificates = dependencies.certificateRefresh?.let { cfg ->
+        val native = io.github.rikirsti.protunnext.generated.CertificateManager(
+            io.github.rikirsti.protunnext.generated.CertificateRefreshConfig(
+                cfg.userAgent, cfg.appVersion, cfg.muonEnv,
+                cfg.certificateDurationMinutes?.let { CertificateDuration.Minutes(it) }),
+            coordinator, object : RefreshPolicy {
+                override fun shouldScheduleRefresh(userId: String) = cfg.refreshPolicy.shouldScheduleRefresh(userId)
+            })
+        CertificateManagerImpl(ProtunCertificatesImpl(native, cache), active,
+            WorkManagerCertificateRefreshScheduler(
+                cfg.workManager ?: { androidx.work.WorkManager.getInstance(this.context) },
+                System::currentTimeMillis), dependencies.logger)
+    }
+    val certificateManager: CertificateManager? get() = certificates
+    suspend fun forget(userId: String) = certificates?.forget(userId) ?: clearCache(userId)
     val connectionManager = ConnectionManager(this.context)
     fun clearCache(userId: String) = cache.forUser(userId).clearAll()
     fun clearCertificate(userId: String) = cache.forUser(userId).remove(CacheKey.CERTIFICATE)

@@ -132,7 +132,7 @@ pub fn code_coverage_gate() -> Result<()> {
             _ => true,
         })
     {
-        return Err(Error::Unsupported("v3.0.5 code coverage is incomplete"));
+        return Err(Error::Unsupported("v4.0.1 code coverage is incomplete"));
     }
     Ok(())
 }
@@ -148,7 +148,7 @@ pub fn release_gate() -> Result<()> {
         .any(|i| i.status != Support::ImplementedLocal || i.evidence.is_empty())
     {
         return Err(Error::Unsupported(
-            "v3.0.5 live/device verification is incomplete",
+            "v4.0.1 live/device verification is incomplete",
         ));
     }
     Ok(())

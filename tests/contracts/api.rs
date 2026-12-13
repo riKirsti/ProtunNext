@@ -1,4 +1,4 @@
-//! Frozen external-consumer contracts for Protun v3.0.5 and existing extensions.
+//! Frozen external-consumer contracts for Protun v4.0.1 and existing extensions.
 //! These functions are typechecked, never called: no sockets, account login or VPN.
 #![allow(dead_code)]
 #![allow(clippy::type_complexity)]
@@ -12,6 +12,8 @@ fn connection_methods() {
     let _: fn(&Connection, Vec<PeerInfo>) = Connection::update_peers;
     let _: fn(&Connection, ConfigUpdate) = Connection::update;
     let _: fn(&Connection, ConnectivityEvent) = Connection::on_connectivity_change;
+    let _: fn(&Connection, u64, bool) = Connection::local_service_decide_connection_accepted;
+    let _: fn(&Connection, IpAddress, u16) = Connection::local_service_set_out_of_tunnel_dns_server;
     let _: fn(&Connection) = Connection::disconnect;
     let _: fn(&Connection) = Connection::disconnect_and_wait;
     let _: fn(&Connection, PcapFileInfo) = Connection::start_packet_capture;
@@ -152,12 +154,14 @@ fn record_initialconnectionconfig(value: InitialConnectionConfig) {
         pcap_file,
         connection_mode,
         sni_strategy,
+        coordination,
     } = value;
     let _: Vec<PeerInfo> = peers;
     let _: bool = network_available;
     let _: Option<PcapFileInfo> = pcap_file;
     let _: ConnectionMode = connection_mode;
     let _: SniStrategy = sni_strategy;
+    let _: Option<protun_next::api::coordination::Coordination> = coordination;
 }
 
 fn variants_connectionmode(value: ConnectionMode) {
@@ -514,6 +518,17 @@ fn variants_disconnectreason(value: DisconnectReason) {
 
 fn variants_event(value: Event) {
     match value {
+        Event::LocalServiceAuthorizationRequested {
+            service,
+            peer_ip,
+            request_id,
+            peer_port,
+        } => {
+            let _: PvpnClientLocalServiceKind = service;
+            let _: IpAddress = peer_ip;
+            let _: u16 = peer_port;
+            let _: u64 = request_id;
+        }
         Event::ConnectionStats {
             mono_timestamp_ms,
             received_bytes,
