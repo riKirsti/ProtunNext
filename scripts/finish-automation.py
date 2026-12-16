@@ -91,9 +91,23 @@ def dispatch(workflow, branch, inputs=None):
     return run["workflow_run_id"]
 
 
+def unassigned_checks(run_id, run):
+    # A hosted queue timeout can cancel a job while failing the workflow.
+    if (run.get("run_attempt") != 1 or run.get("conclusion") != "failure"
+            or run.get("path") not in {f".github/workflows/{name}" for name in CHECKS}):
+        return False
+    page = api(f"actions/runs/{run_id}/attempts/1/jobs?per_page=100")
+    jobs = page["jobs"]
+    failed = [j for j in jobs if j["conclusion"] not in {"success", "skipped", "neutral"}]
+    return (len(jobs) == page["total_count"] and bool(failed)
+            and all(j["conclusion"] in {"cancelled", "failure", "timed_out"}
+                    and j.get("runner_id") == 0 and j.get("steps") == [] for j in failed))
+
+
 def wait_for_runs(runs, branch, expected_sha):
     deadline = time.monotonic() + 3600
     pending = set(runs)
+    retried = set()
     while pending and time.monotonic() < deadline:
         for run_id in tuple(pending):
             run = api(f"actions/runs/{run_id}", missing=True)
@@ -102,7 +116,14 @@ def wait_for_runs(runs, branch, expected_sha):
             if (run["head_sha"] != expected_sha or run["head_branch"] != branch
                     or run["event"] != "workflow_dispatch"):
                 raise RuntimeError("dispatched run does not match the expected branch and commit")
+            if run_id in retried and run.get("run_attempt", 1) == 1:
+                continue
             if run["status"] == "completed":
+                if run_id not in retried and unassigned_checks(run_id, run):
+                    api(f"actions/runs/{run_id}/rerun-failed-jobs", {}, "POST")
+                    retried.add(run_id)
+                    print(f"Retrying unassigned jobs in verification run {run_id}.")
+                    continue
                 if run["conclusion"] != "success":
                     raise WorkflowFailed(f"workflow run {run_id} concluded {run['conclusion']}")
                 pending.remove(run_id)

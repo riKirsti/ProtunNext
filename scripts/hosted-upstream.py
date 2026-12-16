@@ -128,7 +128,10 @@ def failed_checks(branch, head):
                  "--json", "jobs"]))["jobs"]
             steps = [(job["name"], step["name"]) for job in jobs for step in job["steps"]
                      if step["conclusion"] in {"failure", "timed_out"}]
-            failures.append(f"{workflow} run {run_id}: {json.dumps(steps)[:1500]}")
+            if steps:
+                failures.append(f"{workflow} run {run_id}: {json.dumps(steps)[:1500]}")
+            else:
+                print(f"No failed step in {run_id}. Recheck the same candidate without a repair.")
     return failures
 
 
@@ -164,7 +167,7 @@ def propose():
     upstream_coverage.seed(previous, upstream, expected)
     obligations = upstream_coverage.added_tests(previous, upstream, tuple(sorted(expected)))
     repeat = int(os.getenv("REVIEW_REPEAT") or 0)
-    selected = model_policy.ALTERNATE if repeat % 2 else model_policy.WRITER
+    selected = model_policy.WRITER if repeat % 2 else model_policy.ALTERNATE
     print(f"Writer {selected}, repeat count {repeat}, "
           f"{sum(map(len, obligations.values()))} upstream test obligations.", flush=True)
     stat = git("diff", "--stat", previous, upstream).decode()
