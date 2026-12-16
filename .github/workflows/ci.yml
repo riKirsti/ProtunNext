@@ -273,6 +273,58 @@ jobs:
         with:
           name: linux-${{ matrix.kernel }}-guest-results
           path: target/lts-results/
+  openwrt-consumer:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: riKirsti/openwrt-tools
+          ref: ce465d41278e3d07a4340004933a0b8caf3185e3
+          path: consumer
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            tools/opencode
+            package/protun-openwrt
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: '1.100.0'
+          targets: aarch64-unknown-linux-musl
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Test the pinned OpenWrt adapter against the candidate tree
+        shell: bash
+        env:
+          CC_aarch64_unknown_linux_musl: musl-gcc
+        run: |
+          adapter="$PWD/consumer/package/protun-openwrt"
+          tree=$(mktemp -d "$RUNNER_TEMP/adapter.XXXXXXXX")
+          git archive HEAD | tar -x -C "$tree"
+          export PYTHONPATH="$PWD/consumer/.github/scripts"
+          cd "$tree"
+          for patch in "$adapter"/patches/*.patch; do
+            git apply "$patch"
+          done
+          cp "$adapter"/files/openwrt-*.rs .
+          python - "$adapter" <<'PY'
+          from pathlib import Path
+          import runpy
+          import sys
+          root = Path(sys.argv[1])
+          updater = runpy.run_path(str(root.parents[1] / ".github/scripts/update-versions.py"))
+          updater["prepare_muon"](root, Path.cwd())
+          PY
+          cargo update --workspace
+          cargo test --locked --target aarch64-unknown-linux-musl --bin protun-openwrt --no-default-features --features openwrt-client
   linux-arm64-musl:
     runs-on: ubuntu-24.04-arm
     steps:
