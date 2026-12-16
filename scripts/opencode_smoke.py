@@ -47,14 +47,29 @@ def qualify():
             raise ValueError("Review control failed")
         print(f"{model} distinguished valid and irrelevant evidence.", flush=True)
     key = os.environ["OPENCODE_API_KEY"]
-    for model in (model_policy.WRITER, model_policy.ALTERNATE):
+    for model in (model_policy.WRITER, model_policy.ALTERNATE, "deepseek-v4.1-flash"):
         with TemporaryDirectory() as folder:
             root = Path(folder)
             source = root / "lib.rs"
-            source.write_text("pub fn end(start: usize, len: usize, bound: usize) -> Option<usize> { Some(start + len) }")
+            source.write_text(
+                "pub fn end(start: usize, len: usize, bound: usize) -> Option<usize> { Some(start + len) }\n"
+                "pub fn schedule(now: u64, end: u64, issued: Option<u64>, refresh: Option<u64>, "
+                "retry: Option<u64>) -> Option<u64> { Some(end) }\n",
+                encoding="utf-8",
+            )
             opencode_ci.run(key, "Only edit lib.rs. Return the exclusive end if the range fits "
                             "within bound, including empty ranges at bound. Reject overflow. "
-                            "Add Rust unit tests. Leave no build artifacts.", root, "opencode/" + model)
+                            "Also implement certificate scheduling. Keep both signatures. "
+                            "The safety margin is 1800 when issued is absent, otherwise one fifth "
+                            "of nonnegative lifetime rounded down and clamped to 1..=1800. "
+                            "Case A (retry is None): always return Some of the later of refresh "
+                            "(default end) and now plus the margin, saturating. No expiry or future "
+                            "check applies to A. Case B (retry is Some): ignore refresh. Wait the larger "
+                            "of the delay and half the remaining time rounded down. Only in B require "
+                            "a strictly future time at least the margin before expiry, returning None "
+                            "otherwise. Add Rust unit tests for both functions and both cases. "
+                            "Do not run commands or access other files. Leave no artifacts.",
+                            root, "opencode/" + model)
             if "#[test]" not in source.read_text() or set(root.iterdir()) != {source}:
                 raise ValueError("Writer scope or test control failed")
             # Do not execute generated code on a runner with provider access.

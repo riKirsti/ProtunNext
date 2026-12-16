@@ -64,6 +64,10 @@ jobs:
           if-no-files-found: error
   verify-controls:
     needs: qualify-roles
+    strategy:
+      fail-fast: false
+      matrix:
+        writer: [claude-opus-5-5, gpt-6.2-sol, deepseek-v4.1-flash]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -72,10 +76,34 @@ jobs:
         with:
           name: writer-controls
       - name: Run writer tests and hidden boundary cases without provider credentials
+        env:
+          WRITER: ${{ matrix.writer }}
         run: |
-          for file in claude-opus-5-5.rs gpt-6.2-sol.rs; do
-            echo "Checking $file"
-            cat >> "$file" <<'RUST'
+          file="$WRITER.rs"
+          cat >> "$file" <<'RUST'
+
+          #[test]
+          fn independent_schedule() {
+              for end in [0u64, 1, 7, 600, 9000, 86400, u64::MAX] {
+                  for issued in [None, Some(0), Some(end), Some(u64::MAX)] {
+                      let margin = issued.map_or(1800, |i| (end.saturating_sub(i) / 5).clamp(1, 1800));
+                      for now in [0, 1, end / 2, end.saturating_sub(margin), end, u64::MAX] {
+                          for refresh in [None, Some(0), Some(u64::MAX)] {
+                              assert_eq!(schedule(now, end, issued, refresh, None),
+                                  Some(refresh.unwrap_or(end).max(now.saturating_add(margin))));
+                              for delay in [0, 1, end / 2, end, u64::MAX] {
+                                  let t = u128::from(now);
+                                  let expiry = u128::from(end);
+                                  let at = t + u128::from(delay).max(expiry.saturating_sub(t) / 2);
+                                  let expected = (at > t && at + u128::from(margin) <= expiry)
+                                      .then_some(at as u64);
+                                  assert_eq!(schedule(now, end, issued, refresh, Some(delay)), expected);
+                              }
+                          }
+                      }
+                  }
+              }
+          }
 
           #[test]
           fn independent_ranges() {
@@ -87,9 +115,10 @@ jobs:
               assert_eq!(end(1, 3, 3), None);
           }
           RUST
-            rustc --test --crate-name bounds "$file" -o verify
-            ./verify
-          done
+          rustc --test --crate-name bounds "$file" -o verify
+          ./verify --list | grep -Fx 'independent_schedule: test'
+          ./verify --list | grep -Fx 'independent_ranges: test'
+          timeout 30 ./verify --include-ignored
   benchmark-smoke:
     if: github.event_name == 'workflow_dispatch' && inputs.preview && !inputs.opencode_smoke && !inputs.benchmark_evidence
     strategy:

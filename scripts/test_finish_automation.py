@@ -13,6 +13,29 @@ spec.loader.exec_module(finish)
 
 
 class Autocomplete(unittest.TestCase):
+    def test_resume_only_new_progress_on_first_attempt_with_bounded_depth(self):
+        base, head = "a" * 40, "b" * 40
+        env = {"GITHUB_SHA": base, "PUBLISHED_HEAD": head, "GITHUB_RUN_ATTEMPT": "1",
+               "RESUME_ROUND": "0", "PRIOR_HEAD": ""}
+        with (patch.dict(finish.os.environ, env),
+              patch.object(finish, "git", return_value=base),
+              patch.object(finish.upstream_coverage, "advanced", return_value=False) as advanced,
+              patch.object(finish, "dispatch", return_value=123) as dispatch):
+            finish.resume({}, base, head)
+            dispatch.assert_not_called()
+            advanced.return_value = True
+            finish.resume({}, base, head)
+            dispatch.assert_called_once_with("upstream.yml", "main",
+                                             {"dry_run": False, "resume_head": head, "round": 1})
+            dispatch.reset_mock()
+            for key, value in (("GITHUB_SHA", head), ("PUBLISHED_HEAD", base),
+                               ("GITHUB_RUN_ATTEMPT", "2"), ("RESUME_ROUND", "2")):
+                with patch.dict(finish.os.environ, {key: value}):
+                    finish.resume({}, base, head, ready=True)
+            dispatch.assert_not_called()
+            finish.resume({}, base, head, ready=True)
+            dispatch.assert_called_once()
+
     def test_only_same_repository_bot_branches_are_eligible(self):
         repo = {"full_name": "owner/repo"}
         record = {"state": "open", "user": {"login": "github-actions[bot]"},
@@ -36,6 +59,29 @@ class Autocomplete(unittest.TestCase):
                 finish.wait_for_runs([1], "main", sha)
         with patch.object(finish, "api", return_value=run):
             finish.wait_for_runs([1], "main", sha)
+
+    def test_retry_unassigned_checks_once_and_wait_for_new_attempt(self):
+        run = dict(head_sha="a" * 40, head_branch="main", event="workflow_dispatch",
+                   path=".github/workflows/ci.yml", status="completed", conclusion="failure", run_attempt=1)
+        job = dict(conclusion="cancelled", runner_id=0, steps=[])
+        page = dict(total_count=1, jobs=[job])
+        for result in ("success", "failure"):
+            final = dict(run, run_attempt=2, conclusion=result)
+            with (patch.object(finish, "api", side_effect=[run, page, None, run, final]) as api,
+                  patch.object(finish.time, "sleep")):
+                if result == "success":
+                    finish.wait_for_runs([123], "main", run["head_sha"])
+                else:
+                    with self.assertRaises(finish.WorkflowFailed):
+                        finish.wait_for_runs([123], "main", run["head_sha"])
+                self.assertEqual(api.call_args_list[2].args, ("actions/runs/123/rerun-failed-jobs", {}, "POST"))
+                self.assertEqual(api.call_count, 5)
+        with patch.object(finish, "api", return_value=page) as api:
+            self.assertFalse(finish.unassigned_checks(123, dict(run, path=".github/workflows/release.yml")))
+            api.assert_not_called()
+            page["jobs"].append(dict(job, runner_id=1, conclusion="failure"))
+            page["total_count"] = 2
+            self.assertFalse(finish.unassigned_checks(123, run))
 
     def test_existing_release_is_left_intact(self):
         with (patch.object(finish, "fetch", return_value="a" * 40),

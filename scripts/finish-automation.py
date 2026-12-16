@@ -91,9 +91,23 @@ def dispatch(workflow, branch, inputs=None):
     return run["workflow_run_id"]
 
 
+def unassigned_checks(run_id, run):
+    # A hosted queue timeout can cancel a job while failing the workflow.
+    if (run.get("run_attempt") != 1 or run.get("conclusion") != "failure"
+            or run.get("path") not in {f".github/workflows/{name}" for name in CHECKS}):
+        return False
+    page = api(f"actions/runs/{run_id}/attempts/1/jobs?per_page=100")
+    jobs = page["jobs"]
+    failed = [j for j in jobs if j["conclusion"] not in {"success", "skipped", "neutral"}]
+    return (len(jobs) == page["total_count"] and bool(failed)
+            and all(j["conclusion"] in {"cancelled", "failure", "timed_out"}
+                    and j.get("runner_id") == 0 and j.get("steps") == [] for j in failed))
+
+
 def wait_for_runs(runs, branch, expected_sha):
     deadline = time.monotonic() + 3600
     pending = set(runs)
+    retried = set()
     while pending and time.monotonic() < deadline:
         for run_id in tuple(pending):
             run = api(f"actions/runs/{run_id}", missing=True)
@@ -102,7 +116,14 @@ def wait_for_runs(runs, branch, expected_sha):
             if (run["head_sha"] != expected_sha or run["head_branch"] != branch
                     or run["event"] != "workflow_dispatch"):
                 raise RuntimeError("dispatched run does not match the expected branch and commit")
+            if run_id in retried and run.get("run_attempt", 1) == 1:
+                continue
             if run["status"] == "completed":
+                if run_id not in retried and unassigned_checks(run_id, run):
+                    api(f"actions/runs/{run_id}/rerun-failed-jobs", {}, "POST")
+                    retried.add(run_id)
+                    print(f"Retrying unassigned jobs in verification run {run_id}.")
+                    continue
                 if run["conclusion"] != "success":
                     raise WorkflowFailed(f"workflow run {run_id} concluded {run['conclusion']}")
                 pending.remove(run_id)
@@ -244,6 +265,25 @@ def verify_release_coverage(sha, upstream):
         raise RuntimeError("merged release commit lacks complete upstream coverage")
 
 
+def resume(update, base, head, *, ready=False):
+    """Schedule bounded work only after this run published a new, current revision."""
+    if os.getenv("PUBLISHED_HEAD") != head or os.getenv("GITHUB_SHA") != base:
+        return
+    number = int(os.getenv("RESUME_ROUND") or 0)
+    if not 0 <= number < 2 or os.getenv("GITHUB_RUN_ATTEMPT") != "1":
+        print("Continuation limit reached. Draft retained for the weekly check.")
+        return
+    if not ready:
+        prior = os.getenv("PRIOR_HEAD") or base
+        if not re.fullmatch(SHA, prior) or git("merge-base", base, prior) != base:
+            return
+        if not upstream_coverage.advanced(update, prior, head):
+            print("No newly evidenced implementation. Retaining the draft without dispatch.")
+            return
+    run = dispatch("upstream.yml", "main", {"dry_run": False, "resume_head": head, "round": number + 1})
+    print(f"Requested independent continuation {run}.")
+
+
 def finish_upstream(update):
     # Also recover publication if an earlier run merged but could not publish.
     release_main()
@@ -260,14 +300,16 @@ def finish_upstream(update):
         head = fetch(branch)
         if head != pr["head"]["sha"]:
             raise RuntimeError("proposal branch changed")
-        if release_identity(head) != {**release_identity(base), "tag": update["tag"], "commit": update["commit"]}:
-            print("The upstream port remains partial. It will be picked up on a later monitor run.")
-            return
+        candidate, baseline = release_identity(head), release_identity(base)
         if git("merge-base", base, head) != base:
             print("The upstream proposal is based on older main. The next proposal run will refresh it.")
             return
-        if release_identity(base)["commit"] != update["base"]:
+        if baseline["commit"] != update["base"]:
             raise RuntimeError("main adopted a different upstream baseline")
+        if candidate != {**baseline, "tag": update["tag"], "commit": update["commit"]}:
+            print("The upstream port remains partial.")
+            resume(update, base, head)
+            return
         expected = upstream_coverage.upstream_files(update["base"], update["commit"])
         outstanding = upstream_coverage.problems(update["base"], update["commit"], expected, base, head)
         if outstanding:
@@ -275,6 +317,7 @@ def finish_upstream(update):
             return
         if os.getenv("REVIEWED_HEAD") != head:
             print("Independent review pending for the current upstream commit.")
+            resume(update, base, head, ready=True)
             return
         merge(pr, base, UPSTREAM_BRANCH)
         release_main()

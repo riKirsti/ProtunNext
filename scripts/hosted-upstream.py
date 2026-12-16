@@ -128,7 +128,10 @@ def failed_checks(branch, head):
                  "--json", "jobs"]))["jobs"]
             steps = [(job["name"], step["name"]) for job in jobs for step in job["steps"]
                      if step["conclusion"] in {"failure", "timed_out"}]
-            failures.append(f"{workflow} run {run_id}: {json.dumps(steps)[:1500]}")
+            if steps:
+                failures.append(f"{workflow} run {run_id}: {json.dumps(steps)[:1500]}")
+            else:
+                print(f"No failed step in {run_id}. Recheck the same candidate without a repair.")
     return failures
 
 
@@ -143,6 +146,8 @@ def propose():
     if baseline["commit"] != update["base"]:
         raise ValueError("monitor and proposal have different adopted upstream baselines")
     old = load_branch(branch)
+    if update.get("resume", old) != old:
+        raise ValueError("Continuation draft changed")
     if os.getenv("REVIEW_HEAD") and os.environ["REVIEW_HEAD"] != old:
         raise ValueError("Draft moved after review")
     initial_tree = git("write-tree").strip()
@@ -162,7 +167,7 @@ def propose():
     upstream_coverage.seed(previous, upstream, expected)
     obligations = upstream_coverage.added_tests(previous, upstream, tuple(sorted(expected)))
     repeat = int(os.getenv("REVIEW_REPEAT") or 0)
-    selected = model_policy.ALTERNATE if repeat % 2 else model_policy.WRITER
+    selected = model_policy.WRITER if repeat % 2 else model_policy.ALTERNATE
     print(f"Writer {selected}, repeat count {repeat}, "
           f"{sum(map(len, obligations.values()))} upstream test obligations.", flush=True)
     stat = git("diff", "--stat", previous, upstream).decode()
@@ -197,10 +202,12 @@ Repeated workload count: {repeat}. When repeating, change approach, isolate
 the smallest failing behavior and implement it before broader classification.
 For split-evidence, isolate the relevant behavior and tests in focused files
 so the reviewer can inspect them within a short context. Never drop coverage.
-Work by dependency order in independently testable slices. First address
-incorrect exclusions and missing tests, then coordination and clocks, account
-refresh, platform integration, and local services. Finish at least one coherent
-slice per pass including regression tests. Preserve prior completed slices.
+Trace changed dependencies through callers and consumers to observable behavior.
+Independently implement the full behavior using the existing architecture. Do
+not copy upstream code or stop at interface stubs. Check allocation, copying,
+locking and task overhead before choosing a design. Work in dependency order.
+Correct unsupported exclusions and complete a coherent behavior with regression
+tests in this pass where possible. Preserve prior completed work.
 Leave uncertain rows unresolved so the next run can resume.
 Only when all files are accounted for, adopt the exact tag and commit in
 the compatibility index, repin upstream requirement source links, and set
@@ -313,6 +320,9 @@ def publish():
                         "A partial proposal remains a draft. The monitor verifies version alignment, runs "
                         "platform and erasure checks, and merges and publishes only after qualification."],
                        check=True)
+    if commit != previous and os.getenv("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print("published=" + commit, file=output)
 
 
 if __name__ == "__main__":
