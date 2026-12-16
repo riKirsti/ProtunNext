@@ -62,11 +62,12 @@ def qualify():
                             "Also implement certificate scheduling. Keep both signatures. "
                             "The safety margin is 1800 when issued is absent, otherwise one fifth "
                             "of nonnegative lifetime rounded down and clamped to 1..=1800. "
-                            "Without a retry delay return the later of refresh (default end) and "
-                            "now plus the margin, saturating. With a delay wait the larger of the "
-                            "delay and half the remaining time rounded down. Return the resulting "
-                            "absolute time only when strictly future and at least the margin before "
-                            "expiry. Reject impossible retries. Add Rust unit tests for both functions. "
+                            "Case A (retry is None): always return Some of the later of refresh "
+                            "(default end) and now plus the margin, saturating. No expiry or future "
+                            "check applies to A. Case B (retry is Some): ignore refresh. Wait the larger "
+                            "of the delay and half the remaining time rounded down. Only in B require "
+                            "a strictly future time at least the margin before expiry, returning None "
+                            "otherwise. Add Rust unit tests for both functions and both cases. "
                             "Do not run commands or access other files. Leave no artifacts.",
                             root, "opencode/" + model)
             if "#[test]" not in source.read_text() or set(root.iterdir()) != {source}:
