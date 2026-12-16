@@ -51,15 +51,15 @@ def diagnostic(model, result, stop):
     print(f"{model} identity={result['model'] == model} finish={stop} output={int(count)}", flush=True)
 
 
-def request_bytes(payload, model=model_policy.REVIEWER):
+def request_bytes(payload, model=model_policy.REVIEWER, *, effort="high"):
     return json.dumps({"model": model, "max_output_tokens": 24000,
-                       "instructions": SYSTEM, "input": payload, "reasoning": {"effort": "high"}},
+                       "instructions": SYSTEM, "input": payload, "reasoning": {"effort": effort}},
                       ensure_ascii=False).encode()
 
 
-def review(payload, model=model_policy.REVIEWER):
-    data = request_bytes(payload, model)
-    model_policy.preflight(model, request=data)
+def review(payload, model=model_policy.REVIEWER, *, control_effort=None):
+    data = request_bytes(payload, model, effort=control_effort or "high")
+    model_policy.preflight(model, request=data, control=control_effort is not None)
     request = Request("https://opencode.ai/inference/openai/v1/responses", data=data,
                       headers={"User-Agent": "ProtunNext-CI/1", "Content-Type": "application/json",
                                "Authorization": "Bearer " + os.environ["OPENCODE_API_KEY"]})
