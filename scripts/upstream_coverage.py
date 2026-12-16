@@ -108,6 +108,32 @@ def seed(previous, upstream, expected):
     REPORT.write_text(json.dumps(template, indent=2) + "\n", encoding="utf-8")
 
 
+def advanced(update, prior, head):
+    """A scheduling signal only. Never use this instead of release qualification."""
+    def implemented(ref):
+        record = read_record(ref) or {}
+        if (record.get("from"), record.get("to")) != (update["base"], update["commit"]):
+            return {}
+        return {row["path"]: row for row in record["files"] if row.get("status") == "ported"}
+
+    old, new = implemented(prior), implemented(head)
+    if len(new) <= len(old):
+        return False
+    modified = changes(prior, head)
+    runtime = {p for p in modified if p.startswith(("src/", "android/src/main/", "apple/Sources/"))
+               and p.endswith((".rs", ".kt", ".swift")) and "/test_utils/" not in p}
+    if not runtime:
+        return False
+    paths = tracked(head)
+    for path in new.keys() - old.keys():
+        row = new[path]
+        if (runtime.intersection(row.get("evidence", []))
+                and any(t.split("::")[0] in modified for t in row.get("tests", []))
+                and not list(test_evidence([row], head, paths))):
+            return True
+    return False
+
+
 def problems(previous, upstream, expected, base, head=None):
     record = read_record(head)
     paths = tracked(head)

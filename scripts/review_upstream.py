@@ -1,5 +1,6 @@
 """Review a previously published draft using only immutable Git objects and text."""
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 import hashlib
 import json
 from pathlib import Path
@@ -43,6 +44,10 @@ def diagnostic(model, result, stop):
     count = usage.get("output_tokens", usage.get("completion_tokens", 0))
     if stop not in {"max_tokens", "length", "stop", "end_turn", "completed"}:
         stop = "other"
+    counts = {k: n for k, n in usage.items() if k in {
+        "input_tokens", "output_tokens", "prompt_tokens", "completion_tokens"
+    } and type(n) is int}
+    print("Review token usage", json.dumps(counts), flush=True)
     print(f"{model} identity={result['model'] == model} finish={stop} output={int(count)}", flush=True)
 
 
@@ -85,20 +90,39 @@ def second_opinion(payload):
     return choice["message"]["content"]
 
 
-def packet(update, base, head, rows):
+@lru_cache(maxsize=2)
+def tree_paths(head):
+    return coverage.tracked(head)
+
+
+@lru_cache(maxsize=256)
+def source(head, path):
+    return coverage.git("show", f"{head}:{path}").decode()
+
+
+@lru_cache(maxsize=2)
+def candidate(base, head):
+    return coverage.git("diff", base, head, "--", ".", ":!" + coverage.REPORT.as_posix()).decode()
+
+
+def packet(update, base, head, rows, *, full=False):
     refs = {ref for row in rows for ref in row.get("evidence", [])}
     refs.update(t.split("::")[0] for row in rows for t in row.get("tests", []))
-    paths = coverage.tracked(head)
+    paths = tree_paths(head)
     body = {
         "upstream": coverage.git("diff", update["base"], update["commit"], "--",
                                  *(r["path"] for r in rows)).decode(),
-        "candidate": coverage.git("diff", base, head, "--", ".", ":!" + coverage.REPORT.as_posix()).decode(),
+        "candidate": candidate(base, head),
         "rows": list(enumerate(rows)),
-        "evidence": {path: coverage.git("show", f"{head}:{path}").decode()
+        "evidence": {path: source(head, path)
                      for path in sorted(refs & paths) if path not in coverage.METADATA},
     }
     payload = json.dumps(body, ensure_ascii=False)
-    if len(rows) == 1 and len(request_bytes(payload)) > model_policy.MAX_REVIEW_BYTES:
+    if not full and len(request_bytes(payload)) > model_policy.MAX_REVIEW_BYTES:
+        # Narrow a group only if every member already needs the single-row fallback.
+        if len(rows) > 1 and any(fits_full(update["base"], update["commit"], base, head,
+                                          json.dumps(row)) for row in rows):
+            return payload
         # Keep the upstream diff and all cited files. Avoid repeating unrelated edits.
         changed = sorted(refs & coverage.changes(base, head))
         body["candidate"] = coverage.git("--literal-pathspecs", "diff", base, head,
@@ -107,13 +131,25 @@ def packet(update, base, head, rows):
     return payload
 
 
+@lru_cache(maxsize=192)
+def fits_full(previous, upstream, base, head, row):
+    single = packet({"base": previous, "commit": upstream}, base, head, [json.loads(row)], full=True)
+    return len(request_bytes(single)) <= model_policy.MAX_REVIEW_BYTES
+
+
 def audit(update, base, head, rows, reviewer):
     # Unfinished rows cannot pass and need no inference. Preserve original indices.
     pending = [[i, "pending"] for i, row in enumerate(rows) if row.get("status") == "unresolved"]
     indices = [i for i, row in enumerate(rows) if row.get("status") != "unresolved"]
-    batches = [indices[i:i + 8] for i in range(0, len(indices), 8)]
-    if len(batches) > 24:
+    if len(indices) > 192:
         raise ValueError("Too many review batches")
+    def group(i):
+        full = fits_full(update["base"], update["commit"], base, head, json.dumps(rows[i]))
+        return full, sorted(rows[i].get("evidence", []))
+
+    if len(indices) > 8:
+        indices.sort(key=group)
+    batches = [indices[i:i + 8] for i in range(0, len(indices), 8)]
 
     def run(batch):
         payload = packet(update, base, head, [rows[i] for i in batch])
@@ -136,10 +172,10 @@ def final_review(payload):
     return review(payload, model_policy.FINAL)
 
 
-def fingerprint(update, row, blobs):
+def fingerprint(update, row, blobs, base):
     refs = set(row.get("evidence", []))
     refs.update(t.split("::")[0] for t in row.get("tests", []))
-    key = [SYSTEM, model_policy.REVIEWER, update["base"], update["commit"], row,
+    key = [SYSTEM, model_policy.REVIEWER, base, update["base"], update["commit"], row,
            {path: blobs.get(path) for path in refs}]
     return hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()
 
@@ -151,7 +187,7 @@ def incremental(update, base, head, rows, prior):
         if entry:
             meta, path = entry.split("\t", 1)
             blobs[path] = meta.split()[-1]
-    keys = [fingerprint(update, row, blobs) for row in rows]
+    keys = [fingerprint(update, row, blobs, base) for row in rows]
     cached = prior.get("results", {})
     codes = CATEGORIES | {"ok", "pending", "split-evidence"}
     results = {key: cached[key] for key in keys if cached.get(key) in codes}
@@ -170,9 +206,13 @@ def main():
         raise ValueError("Bad version")
     ref = f"refs/heads/upstream/{update['tag']}-{update['commit']}"
     if not coverage.git("ls-remote", "--heads", "origin", ref):
+        if update.get("resume"):
+            raise ValueError("Continuation draft disappeared")
         return
     coverage.git("fetch", "--no-tags", "origin", ref)
     head = coverage.git("rev-parse", "FETCH_HEAD").decode().strip()
+    if update.get("resume", head) != head:
+        raise ValueError("Continuation draft changed")
     base = coverage.git("merge-base", "HEAD", head).decode().strip()
     expected = coverage.upstream_files(update["base"], update["commit"])
     record = coverage.read_record(head)
@@ -203,7 +243,8 @@ def main():
         results, cache = incremental(update, base, head, rows, prior)
     gaps = [[i, result] for i, result in results if result not in {"ok", "pending"} or
             (final and result == "pending")]
-    workload = hashlib.sha256(json.dumps([update, issues, gaps], sort_keys=True).encode()).hexdigest()
+    target = {k: v for k, v in update.items() if k != "resume"}
+    workload = hashlib.sha256(json.dumps([target, issues, gaps], sort_keys=True).encode()).hexdigest()
     stalled = prior.get("workload") == workload or prior.get("head") == head
     attempts = int(prior.get("attempts", 0)) + 1 if stalled else 0
     state.write_text(json.dumps(dict(head=head, workload=workload, results=cache, attempts=attempts)))

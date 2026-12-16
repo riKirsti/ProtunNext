@@ -1,4 +1,5 @@
 """Regression controls for progressive review and executed evidence."""
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -10,6 +11,51 @@ import upstream_coverage as coverage
 
 
 class BehaviorTests(unittest.TestCase):
+    def test_progress_needs_a_new_port_and_changed_source_and_test(self):
+        row = {"path": "a.rs", "status": "ported", "evidence": ["src/a.rs"],
+               "tests": ["tests/a.rs::case"]}
+        data = {"from": "a", "to": "b", "files": [row]}
+        update = {"base": "a", "commit": "b"}
+        paths = {"src/a.rs", "tests/a.rs"}
+        with (patch.object(coverage, "read_record", side_effect=lambda ref: data if ref == "next" else None),
+              patch.object(coverage, "tracked", return_value=paths),
+              patch.object(coverage, "git", return_value=b"#[test] fn case() {}") as git,
+              patch.object(coverage, "changes", return_value=paths) as changes):
+            self.assertTrue(coverage.advanced(update, "old", "next"))
+            self.assertFalse(coverage.advanced(update, "next", "next"))
+            git.return_value = b"fn case() {}"
+            self.assertFalse(coverage.advanced(update, "old", "next"))
+            for changed in ({"src/a.rs"}, {"tests/a.rs"}, coverage.METADATA):
+                changes.return_value = changed
+                self.assertFalse(coverage.advanced(update, "old", "next"))
+
+    def test_regrouped_review_preserves_indices_and_full_diff_when_it_fits(self):
+        rows = [{"status": "ported", "path": str(i), "evidence": [str(10-i)]} for i in range(11)]
+
+        def reviewer(payload):
+            body = json.loads(payload)
+            self.assertEqual(body["candidate"], "whole")
+            return json.dumps([[i, "omitted" if row["path"] == "1" else "ok"] for i, row in body["rows"]])
+
+        with (patch.object(review, "candidate", return_value="whole"),
+              patch.object(review, "tree_paths", return_value=set()),
+              patch.object(coverage, "git", return_value=b"diff")):
+            result = review.audit({"base": "u", "commit": "v"}, "base", "head", rows, reviewer)
+            self.assertEqual(result, [[i, "omitted" if i == 1 else "ok"] for i in range(11)])
+
+    def test_large_groups_keep_full_evidence_and_only_reduce_oversize_rows(self):
+        rows = [{"path": "a.rs", "evidence": ["a.rs"]}, {"path": "b.rs", "evidence": ["b.rs"]}]
+        with (patch.object(review, "candidate", return_value="x" * 230000),
+              patch.object(review, "tree_paths", return_value={"a.rs", "b.rs"}),
+              patch.object(review, "source", side_effect=lambda head, path: path),
+              patch.object(coverage, "changes", return_value={"a.rs", "b.rs"}),
+              patch.object(coverage, "git", return_value=b"review diff")):
+            packet = review.packet({"base": "a", "commit": "b"}, "old", "new", rows)
+            self.assertLess(len(review.request_bytes(packet)), review.model_policy.MAX_REVIEW_BYTES)
+            data = json.loads(packet)
+            self.assertEqual(data["candidate"], "review diff")
+            self.assertEqual(data["evidence"], {"a.rs": "a.rs", "b.rs": "b.rs"})
+
     def test_obligations_use_new_lines_and_source_names(self):
         diff = b"@@ -0,0 +2,2 @@\n+#[test_log::test]\n+fn checks() {}\n"
         with patch.object(coverage, "git", side_effect=[diff, b"\n#[test_log::test]\nfn checks() {}\n"]):

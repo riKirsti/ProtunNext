@@ -4,6 +4,14 @@ on:
     - cron: '0 1 * * 0'
   workflow_dispatch:
     inputs:
+      resume_head:
+        description: Published draft revision to resume
+        type: string
+        default: ''
+      round:
+        description: Number of automatic continuations
+        type: number
+        default: 0
       compare_reviewers:
         description: Compare reviewers on the pending draft without writing or publishing
         type: boolean
@@ -61,6 +69,8 @@ jobs:
         run: python scripts/check-upstream.py
         env:
           GH_TOKEN: ${{ github.token }}
+          RESUME_HEAD: ${{ inputs.resume_head }}
+          PENDING_ONLY: ${{ inputs.resume_head != '' }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
   review:
     needs: check
@@ -144,6 +154,8 @@ jobs:
           retention-days: 3
           if-no-files-found: error
   draft:
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
     needs: [check, propose]
     if: needs.propose.outputs.patch == 'true'
     runs-on: ubuntu-latest
@@ -162,7 +174,8 @@ jobs:
         with:
           name: upstream-proposal
           path: ${{ runner.temp }}/upstream-draft/
-      - run: python scripts/hosted-upstream.py publish
+      - id: publish
+        run: python scripts/hosted-upstream.py publish
         env:
           UPDATE: ${{ needs.check.outputs.update }}
           GH_TOKEN: ${{ github.token }}
@@ -241,6 +254,9 @@ jobs:
           python-version: '3.13'
       - run: python scripts/finish-automation.py
         env:
+          PUBLISHED_HEAD: ${{ needs.draft.outputs.published }}
+          PRIOR_HEAD: ${{ needs.review.outputs.head }}
+          RESUME_ROUND: ${{ inputs.round || 0 }}
           REVIEWED_HEAD: ${{ needs.performance.result == 'success' && needs.review.outputs.approved || '' }}
           UPDATE: ${{ needs.check.outputs.update }}
           GH_TOKEN: ${{ github.token }}

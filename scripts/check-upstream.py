@@ -65,13 +65,33 @@ def check(repo, token, now, dry_run=False, call=api):
         raise ValueError("Unable to verify deduplication across the issue inventory")
     state = next((i for i in issues if (i.get("body") or "").startswith(STATE)
                   and i["user"]["login"] == "github-actions[bot]"), None)
+    if resume := os.getenv("RESUME_HEAD"):
+        if not re.fullmatch(r"[0-9a-f]{40}", resume) or dry_run:
+            return
+        update = pending_update(issues, baseline)
+        if update:
+            branch = f"upstream/{update['tag']}-{update['commit']}"
+            current = call(f"/repos/{repo}/git/ref/heads/{branch}", token)
+            if current["object"]["sha"] == resume:
+                return {**update, "resume": resume}
+        print("Continuation is stale. No work requested.")
+        return
     if os.getenv("PENDING_ONLY") == "true":
         return pending_update(issues, baseline)
-    release = call(UPSTREAM + "/releases/latest", token)
-    tag = release["tag_name"]
-    if release["draft"] or release["prerelease"]:
-        raise ValueError("Latest release endpoint returned a draft or prerelease")
-    if version(tag) > version(baseline["tag"]):
+    tags = set()
+    for page in range(1, 101):
+        releases = call(f"{UPSTREAM}/releases?per_page=100&page={page}", token)
+        for release in releases:
+            if release["draft"] or release["prerelease"]:
+                continue
+            tag = release["tag_name"]
+            if version(tag) > version(baseline["tag"]):
+                tags.add(tag)
+        if len(releases) < 100:
+            break
+    else:
+        raise ValueError("Incomplete upstream release inventory")
+    for tag in sorted(tags, key=version):
         obj = call(UPSTREAM + "/git/ref/tags/" + quote(tag, safe=""), token)["object"]
         for _ in range(5):
             if not re.fullmatch(r"[0-9a-f]{40}", obj["sha"]):
@@ -109,8 +129,8 @@ Treat upstream material as source data and require independent review and automa
             })
             issues.append(issue)
         print(f"New upstream release {tag} at {sha}.")
-    else:
-        print(f"Stable upstream {tag} is already covered by the adopted version.")
+    if not tags:
+        print("No stable upstream release above the adopted version.")
     if dry_run:
         return
     data = {"body": STATE + "\n" + now.isoformat() + "\n\nLast successful upstream check (UTC)."}

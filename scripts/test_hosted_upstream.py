@@ -33,6 +33,7 @@ class HostedUpstream(unittest.TestCase):
             self.assertIn("--standalone", argv)
             self.assertNotIn("GH_TOKEN", options["env"])
             if argv[1] == "run":
+                self.assertEqual(argv[argv.index("--title") + 1], "Repository checks")
                 prompt = Path(argv[argv.index("--file") + 1]).read_text(encoding="utf-8")
                 self.assertIn("noninteractive GitHub Actions", prompt)
                 self.assertTrue(prompt.endswith("Synthetic task"))

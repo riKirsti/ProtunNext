@@ -24,8 +24,8 @@ class FakeGitHub:
 
     def __call__(self, path, token, data=None, method=None):
         self.calls.append((path, data, method))
-        if path.endswith("/releases/latest"):
-            return {"tag_name": self.tag, "draft": False, "prerelease": False}
+        if "/releases?" in path:
+            return [{"tag_name": self.tag, "draft": False, "prerelease": False}]
         if "/git/ref/tags/" in path:
             return {"object": {"type": "tag", "sha": "a" * 40}}
         if "/git/tags/" in path:
@@ -43,6 +43,44 @@ class FakeGitHub:
 
 
 class UpstreamMonitor(unittest.TestCase):
+    def test_multiple_pages_queue_oldest_first_and_skip_unstable(self):
+        api = FakeGitHub()
+        later = f"v{MAJOR}.{MINOR}.{PATCH + 2}"
+        stable = {"tag_name": later, "draft": False, "prerelease": False}
+
+        def pages(path, token, *args):
+            if "/releases?" in path and path.endswith("page=1"):
+                return [stable, dict(stable, tag_name="preview", prerelease=True)] + [
+                    dict(stable, tag_name="draft", draft=True)] * 98
+            if path.endswith("/tags/" + later):
+                return {"object": {"type": "commit", "sha": "d" * 40}}
+            return api(path, token, *args)
+
+        update = upstream.check("test/repo", "fixture", NOW, call=pages)
+        self.assertEqual(update["tag"], NEXT)
+        self.assertEqual(len(api.issues), 3)
+        api.issues[0]["state"] = "closed"
+        self.assertEqual(upstream.check("test/repo", "fixture", NOW, call=pages)["tag"], later)
+        self.assertEqual(len(api.issues), 3)
+
+    def test_resume_is_read_only_and_bound_to_exact_draft(self):
+        api = FakeGitHub()
+        update = upstream.check("test/repo", "fixture", NOW, call=api)
+        head = "f" * 40
+
+        def read(path, token):
+            if "/git/ref/heads/" in path:
+                return {"object": {"sha": head}}
+            self.assertIn("?state=all", path)
+            return api(path, token)
+
+        with patch.dict(upstream.os.environ, {"RESUME_HEAD": head}):
+            self.assertEqual(upstream.check("test/repo", "fixture", NOW, call=read),
+                             {**update, "resume": head})
+            self.assertIsNone(upstream.check("test/repo", "fixture", NOW, dry_run=True, call=read))
+            head = "c" * 40
+            self.assertIsNone(upstream.check("test/repo", "fixture", NOW, call=read))
+
     def test_sunday_checks_after_recent_manual_check(self):
         api = FakeGitHub(ADOPTED)
         saturday = dt.datetime(2026, 11, 28, 12, tzinfo=dt.timezone.utc)
@@ -50,7 +88,7 @@ class UpstreamMonitor(unittest.TestCase):
         self.assertEqual(api.issues[0]["state"], "closed")
         api.calls.clear()
         upstream.check("test/repo", "fixture", saturday + dt.timedelta(days=1), call=api)
-        self.assertTrue(any(path.endswith("/releases/latest") for path, _, _ in api.calls))
+        self.assertTrue(any("/releases?" in path for path, _, _ in api.calls))
         self.assertEqual(len(api.issues), 1)
 
     def test_dry_run_then_annotated_release_and_idempotent_issue_creation(self):
@@ -78,7 +116,7 @@ class UpstreamMonitor(unittest.TestCase):
         api.calls.clear()
         retry_day = NOW + dt.timedelta(days=7)
         self.assertEqual(upstream.check("test/repo", "fixture", retry_day, call=api), update)
-        self.assertTrue(any(path.endswith("/releases/latest") for path, _, _ in api.calls))
+        self.assertTrue(any("/releases?" in path for path, _, _ in api.calls))
         api.issues[0]["state"] = "closed"
         self.assertIsNone(upstream.check("test/repo", "fixture", retry_day, call=api))
 

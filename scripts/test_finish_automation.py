@@ -13,6 +13,29 @@ spec.loader.exec_module(finish)
 
 
 class Autocomplete(unittest.TestCase):
+    def test_resume_only_new_progress_on_first_attempt_with_bounded_depth(self):
+        base, head = "a" * 40, "b" * 40
+        env = {"GITHUB_SHA": base, "PUBLISHED_HEAD": head, "GITHUB_RUN_ATTEMPT": "1",
+               "RESUME_ROUND": "0", "PRIOR_HEAD": ""}
+        with (patch.dict(finish.os.environ, env),
+              patch.object(finish, "git", return_value=base),
+              patch.object(finish.upstream_coverage, "advanced", return_value=False) as advanced,
+              patch.object(finish, "dispatch", return_value=123) as dispatch):
+            finish.resume({}, base, head)
+            dispatch.assert_not_called()
+            advanced.return_value = True
+            finish.resume({}, base, head)
+            dispatch.assert_called_once_with("upstream.yml", "main",
+                                             {"dry_run": False, "resume_head": head, "round": 1})
+            dispatch.reset_mock()
+            for key, value in (("GITHUB_SHA", head), ("PUBLISHED_HEAD", base),
+                               ("GITHUB_RUN_ATTEMPT", "2"), ("RESUME_ROUND", "2")):
+                with patch.dict(finish.os.environ, {key: value}):
+                    finish.resume({}, base, head, ready=True)
+            dispatch.assert_not_called()
+            finish.resume({}, base, head, ready=True)
+            dispatch.assert_called_once()
+
     def test_only_same_repository_bot_branches_are_eligible(self):
         repo = {"full_name": "owner/repo"}
         record = {"state": "open", "user": {"login": "github-actions[bot]"},

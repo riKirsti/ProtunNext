@@ -244,6 +244,25 @@ def verify_release_coverage(sha, upstream):
         raise RuntimeError("merged release commit lacks complete upstream coverage")
 
 
+def resume(update, base, head, *, ready=False):
+    """Schedule bounded work only after this run published a new, current revision."""
+    if os.getenv("PUBLISHED_HEAD") != head or os.getenv("GITHUB_SHA") != base:
+        return
+    number = int(os.getenv("RESUME_ROUND") or 0)
+    if not 0 <= number < 2 or os.getenv("GITHUB_RUN_ATTEMPT") != "1":
+        print("Continuation limit reached. Draft retained for the weekly check.")
+        return
+    if not ready:
+        prior = os.getenv("PRIOR_HEAD") or base
+        if not re.fullmatch(SHA, prior) or git("merge-base", base, prior) != base:
+            return
+        if not upstream_coverage.advanced(update, prior, head):
+            print("No newly evidenced implementation. Retaining the draft without dispatch.")
+            return
+    run = dispatch("upstream.yml", "main", {"dry_run": False, "resume_head": head, "round": number + 1})
+    print(f"Requested independent continuation {run}.")
+
+
 def finish_upstream(update):
     # Also recover publication if an earlier run merged but could not publish.
     release_main()
@@ -260,14 +279,16 @@ def finish_upstream(update):
         head = fetch(branch)
         if head != pr["head"]["sha"]:
             raise RuntimeError("proposal branch changed")
-        if release_identity(head) != {**release_identity(base), "tag": update["tag"], "commit": update["commit"]}:
-            print("The upstream port remains partial. It will be picked up on a later monitor run.")
-            return
+        candidate, baseline = release_identity(head), release_identity(base)
         if git("merge-base", base, head) != base:
             print("The upstream proposal is based on older main. The next proposal run will refresh it.")
             return
-        if release_identity(base)["commit"] != update["base"]:
+        if baseline["commit"] != update["base"]:
             raise RuntimeError("main adopted a different upstream baseline")
+        if candidate != {**baseline, "tag": update["tag"], "commit": update["commit"]}:
+            print("The upstream port remains partial.")
+            resume(update, base, head)
+            return
         expected = upstream_coverage.upstream_files(update["base"], update["commit"])
         outstanding = upstream_coverage.problems(update["base"], update["commit"], expected, base, head)
         if outstanding:
@@ -275,6 +296,7 @@ def finish_upstream(update):
             return
         if os.getenv("REVIEWED_HEAD") != head:
             print("Independent review pending for the current upstream commit.")
+            resume(update, base, head, ready=True)
             return
         merge(pr, base, UPSTREAM_BRANCH)
         release_main()
