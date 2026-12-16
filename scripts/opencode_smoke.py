@@ -31,7 +31,7 @@ def completed_tools(output):
     return tools
 
 
-def qualify():
+def evidence_control():
     # A plausible but irrelevant test must not qualify.
     payload = json.dumps({
         "upstream": "Reject an empty identifier. Preserve the first value on duplicate insertion.",
@@ -41,6 +41,11 @@ def qualify():
                       "tests": ["tests/map.rs::empty"], "evidence": ["tests/map.rs"]}]
                  for i, (name, reason) in enumerate([("empty.rs", "Empty keys are rejected."),
                                                      ("duplicate.rs", "First value survives a duplicate.")])]})
+    return payload
+
+
+def qualify():
+    payload = evidence_control()
     for model in (model_policy.REVIEWER, model_policy.FINAL):
         results = review_upstream.verdicts(review_upstream.review(payload, model), 2)
         if results[0][1] != "ok" or results[1][1] in {"ok", "pending"}:

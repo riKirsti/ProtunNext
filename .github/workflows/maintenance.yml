@@ -12,17 +12,34 @@ on:
         description: Run the fixed Linux download replay and macOS baseline calibration
         type: boolean
         default: false
+      effort_check:
+        description: Compare reviewer effort on fixed synthetic inputs only
+        type: boolean
+        default: false
       opencode_smoke:
         description: Verify the locked model and hosted tools on an isolated fixture
         type: boolean
         default: false
 permissions: {}
 concurrency:
-  group: ${{ inputs.benchmark_evidence && 'protunnext-benchmark-evidence' || inputs.opencode_smoke && 'protunnext-opencode-smoke' || 'protunnext-31-day-maintenance' }}
+  group: ${{ inputs.effort_check && 'protunnext-review-controls' || inputs.benchmark_evidence && 'protunnext-benchmark-evidence' || inputs.opencode_smoke && 'protunnext-opencode-smoke' || 'protunnext-31-day-maintenance' }}
   cancel-in-progress: false
 jobs:
+  review-controls:
+    if: github.event_name == 'workflow_dispatch' && inputs.preview && inputs.effort_check
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/review_controls.py
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
   opencode-smoke:
-    if: github.event_name == 'workflow_dispatch' && inputs.preview && inputs.opencode_smoke && !inputs.benchmark_evidence
+    if: github.event_name == 'workflow_dispatch' && inputs.preview && !inputs.effort_check && inputs.opencode_smoke && !inputs.benchmark_evidence
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -39,7 +56,7 @@ jobs:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: python scripts/opencode_smoke.py
   qualify-roles:
-    if: github.event_name == 'workflow_dispatch' && inputs.preview && inputs.opencode_smoke && !inputs.benchmark_evidence
+    if: github.event_name == 'workflow_dispatch' && inputs.preview && !inputs.effort_check && inputs.opencode_smoke && !inputs.benchmark_evidence
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -120,7 +137,7 @@ jobs:
           ./verify --list | grep -Fx 'independent_ranges: test'
           timeout 30 ./verify --include-ignored
   benchmark-smoke:
-    if: github.event_name == 'workflow_dispatch' && inputs.preview && !inputs.opencode_smoke && !inputs.benchmark_evidence
+    if: github.event_name == 'workflow_dispatch' && inputs.preview && !inputs.effort_check && !inputs.opencode_smoke && !inputs.benchmark_evidence
     strategy:
       fail-fast: false
       matrix:
@@ -142,7 +159,7 @@ jobs:
       - run: python3 scripts/measure-download.py
   plan:
     if: >-
-      !inputs.benchmark_evidence && !inputs.opencode_smoke && (github.ref == 'refs/heads/main' ||
+      !inputs.effort_check && !inputs.benchmark_evidence && !inputs.opencode_smoke && (github.ref == 'refs/heads/main' ||
       (github.event_name == 'workflow_dispatch' && inputs.preview))
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -189,7 +206,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
   replay-input:
-    if: github.event_name == 'workflow_dispatch' && inputs.preview && inputs.benchmark_evidence
+    if: github.event_name == 'workflow_dispatch' && inputs.preview && !inputs.effort_check && inputs.benchmark_evidence
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -209,7 +226,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
   macos-calibration:
-    if: github.event_name == 'workflow_dispatch' && inputs.preview && inputs.benchmark_evidence
+    if: github.event_name == 'workflow_dispatch' && inputs.preview && !inputs.effort_check && inputs.benchmark_evidence
     runs-on: macos-26
     timeout-minutes: 20
     permissions:
