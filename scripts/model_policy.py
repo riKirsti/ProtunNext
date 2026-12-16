@@ -1,6 +1,8 @@
 """Check public OpenCode text tariffs before starting any paid session."""
 from decimal import Decimal
 import json
+import threading
+import time
 from urllib.request import Request, urlopen
 
 CATALOG = "https://opencode.ai/inference/openai/v1/models"
@@ -30,13 +32,29 @@ def preflight(model, *, request=None, control=False):
         if (not isinstance(request, bytes) or len(request) > MAX_REVIEW_BYTES):
             raise ValueError("Reviewer requires a bounded stateless request")
         body = json.loads(request)
+        efforts = ("low", "medium", "high") if control and model == REVIEWER else ("high",)
         if (set(body) != {"model", "instructions", "input", "max_output_tokens", "reasoning"}
                 or body["model"] != model or body["max_output_tokens"] != 24000
-                or body["reasoning"] not in ([{"effort": e} for e in ("low", "medium", "high")]
-                                             if control and model == REVIEWER else [{"effort": "high"}])
+                or body["reasoning"] not in [{"effort": e} for e in efforts]
                 or not all(isinstance(body[key], str) for key in ("instructions", "input"))):
             raise ValueError("Unexpected review request")
 
-    with urlopen(Request(CATALOG, headers={"User-Agent": "ProtunNext-CI/1", "Accept": "application/json"}), timeout=25) as response:
-        rows = json.load(response, parse_float=Decimal)["data"]
+    rows = catalog()
     validate(model, rows)
+    return next(item["cost"]["text"] for item in rows if item["id"] == model)
+
+
+_catalog_lock = threading.Lock()
+_snapshot = None
+
+
+def catalog():
+    """Share a short-lived price snapshot across concurrent review batches."""
+    global _snapshot
+    with _catalog_lock:
+        if _snapshot is None or time.monotonic() - _snapshot[0] >= 300:
+            request = Request(CATALOG, headers={"User-Agent": "ProtunNext-CI/1", "Accept": "application/json"})
+            with urlopen(request, timeout=25) as response:
+                rows = json.load(response, parse_float=Decimal)["data"]
+            _snapshot = time.monotonic(), rows
+        return _snapshot[1]

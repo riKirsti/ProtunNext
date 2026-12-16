@@ -1,6 +1,7 @@
 """Run the pinned OpenCode CLI and verify the model before accepting edits."""
 
 import json
+import math
 import model_policy
 import os
 from pathlib import Path
@@ -76,6 +77,11 @@ def verify_models(output, session, selected=MODEL):
         if message.get("error"):
             raise ValueError("OpenCode session contained an unsuccessful assistant turn")
     print("Session counters", json.dumps(session_counts(exported["messages"])), flush=True)
+    costs = [m.get("cost") for m in exported["messages"] if m["type"] in ("assistant", "compaction")]
+    if all(type(cost) in (int, float) and math.isfinite(cost) and cost >= 0 for cost in costs):
+        print(f"Session export USD estimate: {sum(costs):.8f}", flush=True)
+    else:
+        print("Session export cost unavailable", flush=True)
 
 
 def run(key, prompt, work, selected=MODEL):

@@ -14,6 +14,32 @@ SPEC.loader.exec_module(hosted)
 
 
 class HostedUpstream(unittest.TestCase):
+    def test_accumulated_draft_round_trip_retains_scope_and_size_checks(self):
+        with TemporaryDirectory() as folder, chdir(folder):
+            hosted.git("init", "--quiet")
+            hosted.git("config", "core.autocrlf", "false")
+            Path("src").mkdir()
+            content = "pub const PLACEHOLDER: usize = 1;\n" * 18000
+            Path("src/example.rs").write_text(content, encoding="utf-8", newline="\n")
+            hosted.git("add", "src/example.rs")
+            payload = hosted.git("diff", "--cached", "--binary")
+            self.assertGreater(len(payload), hosted.MAX_PATCH)
+            with self.assertRaisesRegex(ValueError, "size limit"):
+                hosted.apply_patch(payload)
+            with TemporaryDirectory() as target, chdir(target):
+                hosted.git("init", "--quiet")
+                hosted.git("config", "core.autocrlf", "false")
+                hosted.apply_patch(payload, limit=hosted.MAX_DRAFT)
+                self.assertEqual(hosted.git("show", ":src/example.rs"), content.encode())
+                with self.assertRaisesRegex(ValueError, "size limit"):
+                    hosted.apply_patch(b"x" * (hosted.MAX_DRAFT + 1), limit=hosted.MAX_DRAFT)
+                with self.assertRaisesRegex(ValueError, "outside"):
+                    hosted.validate_staged(lambda path: False)
+
+    def test_missing_credentials_do_not_silently_complete_pending_work(self):
+        with patch.dict(os.environ, {"OPENCODE_API_KEY": ""}), self.assertRaisesRegex(RuntimeError, "credentials"):
+            hosted.propose()
+
     def test_agent_allows_all_tools_with_the_pinned_model(self):
         config = hosted.opencode_ci.configuration()
         self.assertEqual(config["model"], "opencode/deepseek-v4.1-flash")
