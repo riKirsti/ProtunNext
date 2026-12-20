@@ -92,9 +92,17 @@ impl Coordination {
     }
 
     fn wait(&self, role: Role, budget: Duration, stop: &AtomicBool) -> io::Result<Option<Lease>> {
+        Self::retry(budget, stop, || self.claim(role))
+    }
+
+    fn retry(
+        budget: Duration,
+        stop: &AtomicBool,
+        mut attempt: impl FnMut() -> io::Result<Option<Lease>>,
+    ) -> io::Result<Option<Lease>> {
         let end = Instant::now() + budget;
         while !stop.load(Ordering::Acquire) {
-            if let Some(lease) = self.claim(role)? {
+            if let Some(lease) = attempt()? {
                 return Ok(Some(lease));
             }
             let left = end.saturating_duration_since(Instant::now());
@@ -121,19 +129,30 @@ impl Coordination {
 
     #[cfg(feature = "local-agent")]
     pub(super) fn write_slot(&self) -> io::Result<Lease> {
-        self.wait(
-            Role::Writer,
-            Duration::from_secs(160),
-            &AtomicBool::new(false),
-        )?
+        self.wait_writer(|| {})
+    }
+
+    #[cfg(feature = "local-agent")]
+    fn wait_writer(&self, mut announce: impl FnMut()) -> io::Result<Lease> {
+        Self::retry(Duration::from_secs(160), &AtomicBool::new(false), || {
+            announce();
+            self.claim(Role::Writer)
+        })?
         .ok_or(io::ErrorKind::TimedOut.into())
     }
 
     #[cfg(feature = "local-agent")]
     pub(super) fn erase(&self, cache: &dyn super::types::PersistentCache) {
         // Prevent a delayed writer from restoring credentials after logout.
-        let _marker = self.claim(Role::Active).ok();
-        match self.write_slot() {
+        // A busy probe may briefly own the marker. Retry while waiting for
+        // the writer, but never wait on a live connection alone.
+        let mut marker = None;
+        let writer = self.wait_writer(|| {
+            if marker.is_none() {
+                marker = self.claim(Role::Active).ok().flatten();
+            }
+        });
+        match writer {
             Ok(_exclusive) => cache.clear_all(),
             Err(_) => {
                 log::warn!("cache cleanup could not acquire a writer lease");
@@ -153,6 +172,43 @@ mod tests {
             user_id: user.into(),
         }
     }
+    #[cfg(feature = "local-agent")]
+    #[test]
+    fn logout_retries_after_a_busy_probe_releases_the_marker() {
+        struct Contention {
+            dir: Directory,
+            probe: AtomicBool,
+            writer: AtomicBool,
+        }
+        impl CoordinationBackend for Contention {
+            fn try_lock(&self, name: &str) -> io::Result<Option<Lease>> {
+                let active = name.ends_with(".active");
+                let first = if active { &self.probe } else { &self.writer };
+                if first.swap(false, Ordering::Relaxed) {
+                    // A probe and a writer each overlap the first attempt only.
+                    let _held = self.dir.try_lock(name)?.unwrap();
+                    return self.dir.try_lock(name);
+                }
+                if !active {
+                    let marker = name.replace(".writer", ".active");
+                    assert!(self.dir.try_lock(&marker)?.is_none());
+                }
+                self.dir.try_lock(name)
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let scope = Coordination {
+            coordinator: Coordinator::with_backend(Arc::new(Contention {
+                dir: Directory(dir.path().into()),
+                probe: AtomicBool::new(true),
+                writer: AtomicBool::new(true),
+            })),
+            user_id: "test".into(),
+        };
+        scope.erase(&super::super::cache::MemoryCache::default());
+        assert!(!scope.busy().unwrap());
+    }
+
     #[test]
     fn account_paths_and_leases_are_independent() {
         let dir = tempfile::tempdir().unwrap();
