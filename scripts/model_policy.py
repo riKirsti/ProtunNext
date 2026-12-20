@@ -58,3 +58,16 @@ def catalog():
                 rows = json.load(response, parse_float=Decimal)["data"]
             _snapshot = time.monotonic(), rows
         return _snapshot[1]
+
+
+def writer_for(attempt, rows=None):
+    """Keep the qualified rotation and skip unavailable writers before billing."""
+    rows = catalog() if rows is None else rows
+    writers = (ALTERNATE, WRITER) if attempt % 2 == 0 else (WRITER, ALTERNATE)
+    for model in writers:
+        try:
+            validate(model, rows)
+        except (KeyError, TypeError, ValueError):
+            continue
+        return model
+    raise ValueError("No qualified writer with a valid tariff")

@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 import tomllib
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
@@ -36,14 +36,27 @@ def api(path, body=None, method="GET", missing=False):
                                "Accept": "application/vnd.github+json",
                                "Content-Type": "application/json",
                                "X-GitHub-Api-Version": "2026-03-10"})
-    try:
-        with urlopen(request, timeout=30) as response:
-            data = response.read()
-            return json.loads(data) if data else None
-    except HTTPError as error:
-        if error.code == 404 and missing:
-            return None
-        raise RuntimeError(f"GitHub API {method} failed with HTTP {error.code}") from None
+    # Never replay a mutating request after an ambiguous response.
+    for attempt in range(3):
+        try:
+            with urlopen(request, timeout=30) as response:
+                data = response.read()
+                return json.loads(data) if data else None
+        except HTTPError as error:
+            if error.code == 404 and missing:
+                return None
+            if method != "GET" or error.code not in (429, 500, 502, 503, 504) or attempt == 2:
+                details = error.read(8192).decode(errors="replace")
+                fields = sorted(set(re.findall(r"\b(?:inputs|ref|publish|dry_run|round|resume_head)\b", details)))
+                identity = (error.headers or {}).get("X-GitHub-Request-Id", "")
+                if not re.fullmatch(r"[A-Fa-f0-9:.-]{1,100}", identity):
+                    identity = "unknown"
+                raise RuntimeError(f"GitHub API {method} HTTP {error.code}, fields={fields}, "
+                                   f"request={identity}") from None
+        except (TimeoutError, URLError, ConnectionError):
+            if method != "GET" or attempt == 2:
+                raise RuntimeError(f"GitHub API {method} transport failure") from None
+        time.sleep(2 ** attempt)
 
 
 def git(*args):
@@ -84,7 +97,10 @@ def open_pulls(**filters):
 
 
 def dispatch(workflow, branch, inputs=None):
-    body = {"ref": branch, "inputs": inputs or {}}
+    body = {"ref": branch}
+    if inputs:
+        body["inputs"] = {key: json.dumps(value) if type(value) in (bool, int) else value
+                          for key, value in inputs.items()}
     run = api(f"actions/workflows/{workflow}/dispatches", body, "POST")
     if not run or type(run.get("workflow_run_id")) is not int:
         raise RuntimeError("GitHub did not return the dispatched run ID")
@@ -192,8 +208,17 @@ def pr_verification():
                     and (not row["pull_requests"] or any(item["number"] == pr["number"]
                                                          for item in row["pull_requests"]))), None)
         if run is None or run["status"] != "completed":
+            continue
+        if run.get("id") and source["id"] == pr["base"]["repo"]["id"] and unassigned_checks(run["id"], run):
+            # Only the completing workflow may retry itself, once.
+            if trigger["id"] == run["id"]:
+                api(f"actions/runs/{run['id']}/rerun-failed-jobs", {}, "POST")
+                verification_status(head, "pending", "Retrying checks without an assigned runner")
+                return
             return
         conclusions.append(run["conclusion"])
+    if len(conclusions) != len(CHECKS):
+        return
     if main_sha() == base and api(f"pulls/{pr['number']}")["head"]["sha"] == head:
         success = all(value == "success" for value in conclusions)
         verification_status(head, "success" if success else "failure",
@@ -235,11 +260,23 @@ def merge(pr, base, pattern):
     return merge_sha
 
 
+def verify_release(release, upstream, main, *, exact=False):
+    tag = upstream["tag"]
+    if release["tag_name"] != tag or release["draft"] or release["prerelease"]:
+        raise RuntimeError("Expected a stable source release")
+    ref = api("git/ref/tags/" + quote(tag, safe=""))["object"]
+    if ref["type"] != "commit" or (exact and ref["sha"] != main):
+        raise RuntimeError("Release tag does not point at the qualified commit")
+    if release_identity(ref["sha"]) != upstream or git("merge-base", ref["sha"], main) != ref["sha"]:
+        raise RuntimeError("Release ancestry or adopted revision mismatch")
+
+
 def release_main():
     sha = fetch("main")
     upstream = release_identity(sha)
     tag = upstream["tag"]
-    if api(f"releases/tags/{quote(tag, safe='')}", missing=True) is not None:
+    if existing := api(f"releases/tags/{quote(tag, safe='')}", missing=True):
+        verify_release(existing, upstream, sha)
         return
     verify_release_coverage(sha, upstream)
     check("main", sha)
@@ -248,8 +285,7 @@ def release_main():
     run = dispatch("release.yml", "main", {"publish": True})
     wait_for_runs([run], "main", sha)
     release = api(f"releases/tags/{quote(tag, safe='')}")
-    if release["tag_name"] != tag or release["draft"] or release["prerelease"]:
-        raise RuntimeError("GitHub did not publish the expected stable release")
+    verify_release(release, upstream, sha, exact=True)
     print(f"Published {tag}.")
 
 
@@ -280,15 +316,26 @@ def resume(update, base, head, *, ready=False):
         if not upstream_coverage.advanced(update, prior, head):
             print("No newly evidenced implementation. Retaining the draft without dispatch.")
             return
-    run = dispatch("upstream.yml", "main", {"dry_run": False, "resume_head": head, "round": number + 1})
-    print(f"Requested independent continuation {run}.")
+    if not re.fullmatch(SHA, head):
+        raise ValueError("Invalid continuation identity")
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+        print(f"resume={head}", file=out)
+    return "IN_PROGRESS"
+
+
+def outcome(state):
+    print(f"Maintenance outcome: {state}")
+    if path := os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as out:
+            print(f"### Upstream round {int(os.getenv('RESUME_ROUND') or 0)} - {state}", file=out)
+    return state
 
 
 def finish_upstream(update):
     # Also recover publication if an earlier run merged but could not publish.
     release_main()
     if not update:
-        return
+        return outcome("NO_UPDATE")
     branch = f"upstream/{update['tag']}-{update['commit']}"
     if not re.fullmatch(UPSTREAM_BRANCH, branch):
         raise ValueError("invalid upstream proposal identity")
@@ -303,28 +350,34 @@ def finish_upstream(update):
         candidate, baseline = release_identity(head), release_identity(base)
         if git("merge-base", base, head) != base:
             print("The upstream proposal is based on older main. The next proposal run will refresh it.")
-            return
+            return outcome("WAITING_RETRY")
         if baseline["commit"] != update["base"]:
             raise RuntimeError("main adopted a different upstream baseline")
         if candidate != {**baseline, "tag": update["tag"], "commit": update["commit"]}:
             print("The upstream port remains partial.")
-            resume(update, base, head)
-            return
+            return outcome(resume(update, base, head) or "WAITING_RETRY")
         expected = upstream_coverage.upstream_files(update["base"], update["commit"])
         outstanding = upstream_coverage.problems(update["base"], update["commit"], expected, base, head)
         if outstanding:
             print("Upstream coverage is pending: " + "; ".join(dict.fromkeys(outstanding)))
-            return
+            return outcome("WAITING_RETRY")
         if os.getenv("REVIEWED_HEAD") != head:
             print("Independent review pending for the current upstream commit.")
-            resume(update, base, head, ready=True)
-            return
+            return outcome(resume(update, base, head, ready=True) or "WAITING_RETRY")
         merge(pr, base, UPSTREAM_BRANCH)
         release_main()
+        return outcome("DOWNSTREAM_PENDING")
+    return outcome("BLOCKED")
 
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["pr-verification"]:
         pr_verification()
     else:
-        finish_upstream(json.loads(os.environ["UPDATE"]) if os.environ.get("UPDATE") else None)
+        try:
+            state = finish_upstream(json.loads(os.environ["UPDATE"]) if os.environ.get("UPDATE") else None)
+        except Exception:
+            outcome("BLOCKED")
+            raise
+        if state == "BLOCKED":
+            raise SystemExit("No matching owned proposal")

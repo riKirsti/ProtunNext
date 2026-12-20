@@ -1,6 +1,8 @@
 """Exercise unattended release gates without mutating a GitHub repository."""
 
 import importlib.util
+import io
+import json
 from contextlib import chdir
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,24 +19,52 @@ class Autocomplete(unittest.TestCase):
         base, head = "a" * 40, "b" * 40
         env = {"GITHUB_SHA": base, "PUBLISHED_HEAD": head, "GITHUB_RUN_ATTEMPT": "1",
                "RESUME_ROUND": "0", "PRIOR_HEAD": ""}
-        with (patch.dict(finish.os.environ, env),
+        with (TemporaryDirectory() as folder, patch.dict(finish.os.environ, env),
               patch.object(finish, "git", return_value=base),
-              patch.object(finish.upstream_coverage, "advanced", return_value=False) as advanced,
-              patch.object(finish, "dispatch", return_value=123) as dispatch):
+              patch.object(finish.upstream_coverage, "advanced", return_value=False) as advanced):
+            out = Path(folder, "output")
+            finish.os.environ["GITHUB_OUTPUT"] = str(out)
             finish.resume({}, base, head)
-            dispatch.assert_not_called()
+            self.assertFalse(out.exists())
             advanced.return_value = True
-            finish.resume({}, base, head)
-            dispatch.assert_called_once_with("upstream.yml", "main",
-                                             {"dry_run": False, "resume_head": head, "round": 1})
-            dispatch.reset_mock()
+            self.assertEqual(finish.resume({}, base, head), "IN_PROGRESS")
             for key, value in (("GITHUB_SHA", head), ("PUBLISHED_HEAD", base),
                                ("GITHUB_RUN_ATTEMPT", "2"), ("RESUME_ROUND", "2")):
                 with patch.dict(finish.os.environ, {key: value}):
                     finish.resume({}, base, head, ready=True)
-            dispatch.assert_not_called()
+            self.assertEqual(out.read_text().splitlines(), [f"resume={head}"])
             finish.resume({}, base, head, ready=True)
-            dispatch.assert_called_once()
+            self.assertEqual(len(out.read_text().splitlines()), 2)
+
+    def test_reusable_rounds_have_no_recursive_dispatch(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows"
+        entry = (workflow / "upstream.yml").read_text(encoding="utf-8")
+        self.assertEqual(entry.count("uses: ./.github/workflows/upstream-round.yml"), 3)
+        self.assertEqual(entry.count("outputs.resume != ''"), 2)
+        self.assertNotIn('dispatch("upstream.yml"', Path(finish.__file__).read_text(encoding="utf-8"))
+        with patch.object(finish, "release_main"), patch.object(finish, "dispatch") as dispatch:
+            self.assertEqual(finish.finish_upstream(None), "NO_UPDATE")
+            dispatch.assert_not_called()
+
+    def test_transport_and_redaction(self):
+        with (patch.dict(finish.os.environ, GITHUB_REPOSITORY="owner/repo", GH_TOKEN="test"),
+              patch.object(finish, "urlopen") as send, patch.object(finish.time, "sleep")):
+            send.side_effect = [TimeoutError(), io.BytesIO(b"{}"), io.BytesIO(b'{"workflow_run_id":9}')]
+            self.assertEqual(finish.api("test"), {})
+            self.assertEqual(finish.dispatch("release.yml", "main", {"publish": True}), 9)
+            self.assertEqual(json.loads(send.call_args.args[0].data), {"ref": "main", "inputs": {"publish": "true"}})
+            send.side_effect = finish.HTTPError("", 422, "", {}, io.BytesIO(b"unexpected inputs: confidential"))
+            with self.assertRaisesRegex(RuntimeError, "422.*inputs") as failure:
+                finish.dispatch("release.yml", "main")
+            self.assertNotIn("confidential", str(failure.exception))
+            self.assertEqual(send.call_count, 4)
+
+    def test_wrong_release_tag_and_draft_block_publication(self):
+        item = dict(tag_name="v1", draft=True, prerelease=False)
+        with patch.object(finish, "api", return_value={"object": {"type": "commit", "sha": "a"*40}}):
+            for draft in (True, False):
+                with self.assertRaises(RuntimeError):
+                    finish.verify_release(dict(item, draft=draft), {"tag": "v1"}, "b"*40, exact=True)
 
     def test_only_same_repository_bot_branches_are_eligible(self):
         repo = {"full_name": "owner/repo"}
@@ -87,6 +117,7 @@ class Autocomplete(unittest.TestCase):
         with (patch.object(finish, "fetch", return_value="a" * 40),
               patch.object(finish, "release_identity", return_value={"tag": "v99.1.2"}),
               patch.object(finish, "api", return_value={"tag_name": "v99.1.2"}),
+              patch.object(finish, "verify_release"),
               patch.object(finish, "check") as check, patch.object(finish, "dispatch") as dispatch):
             finish.release_main()
             check.assert_not_called()
@@ -126,6 +157,7 @@ class Autocomplete(unittest.TestCase):
         with (patch.object(finish, "fetch", return_value=sha),
               patch.object(finish, "release_identity", return_value={"tag": "v99.1.2"}),
               patch.object(finish, "api", side_effect=[None, expected]),
+              patch.object(finish, "verify_release"),
               patch.object(finish, "verify_release_coverage") as coverage,
               patch.object(finish, "check") as check, patch.object(finish, "main_sha", return_value=sha),
               patch.object(finish, "dispatch", return_value=12) as dispatch,

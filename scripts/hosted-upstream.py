@@ -168,7 +168,7 @@ def propose():
     upstream_coverage.seed(previous, upstream, expected)
     obligations = upstream_coverage.added_tests(previous, upstream, tuple(sorted(expected)))
     repeat = int(os.getenv("REVIEW_REPEAT") or 0)
-    selected = model_policy.WRITER if repeat % 2 else model_policy.ALTERNATE
+    selected = model_policy.writer_for(repeat)
     print(f"Writer {selected}, repeat count {repeat}, "
           f"{sum(map(len, obligations.values()))} upstream test obligations.", flush=True)
     stat = git("diff", "--stat=100,65,40", previous, upstream).decode()

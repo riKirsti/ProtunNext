@@ -29,6 +29,17 @@ def verdict(payload):
 
 
 class Recovery(unittest.TestCase):
+    def test_qualified_writer_selection(self):
+        def row(model):
+            return dict(id=model, owned_by="opencode", cost={"text": {
+                "input": {"price": 1}, "output": {"price": 2}}})
+        available = [row(policy.WRITER), row(policy.ALTERNATE)]
+        self.assertEqual(policy.writer_for(0, available), policy.ALTERNATE)
+        self.assertEqual(policy.writer_for(1, available), policy.WRITER)
+        self.assertEqual(policy.writer_for(0, available[:1]), policy.WRITER)
+        with self.assertRaises(ValueError):
+            policy.writer_for(0, [row("unqualified")])
+
     def test_catalog_refresh_does_not_reuse_expired_prices(self):
         with (patch.object(policy, "_snapshot", None),
               patch.object(policy.time, "monotonic", side_effect=[0, 299, 300, 301]),
@@ -97,6 +108,13 @@ class Recovery(unittest.TestCase):
                 policy.preflight(model, request=review.request_bytes("test", model, effort="low"),
                                  control=control)
 
+    def test_downstream_matches_version_revision_and_source(self):
+        recipe = "PKG_VERSION:=1.0.0\nPKG_RELEASE:=2\nPKG_SOURCE_COMMIT:=abc\n"
+        tree = [dict(name="protun-openwrt-1.0.0-r2.apk", type="file", size=3)]
+        self.assertTrue(health.consumer_ready(recipe, "v1.0.0", "abc", tree))
+        self.assertFalse(health.consumer_ready(recipe, "v1.0.0", "def", tree))
+        self.assertFalse(health.consumer_ready(recipe, "v1.0.0", "abc", []))
+
     def test_disabled_stale_failed_missing_and_lagging(self):
         now = dt.datetime.now(dt.timezone.utc)
         old = (now - dt.timedelta(days=16)).isoformat()
@@ -105,6 +123,7 @@ class Recovery(unittest.TestCase):
         adapter = "PKG_VERSION:=1.0.0\n"
         args = [now, {"state": "active"}, [run], [], release, "v1.0.0", adapter]
         self.assertEqual(list(health.inspect(*args)), [])
+        args[2].insert(0, dict(run, event="workflow_dispatch"))
         args[1]["state"] = "disabled"
         run.update(created_at=old, conclusion="failure")
         args[3].append(dict(number=1, head={"ref": "upstream/test"},
