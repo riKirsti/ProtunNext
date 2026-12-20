@@ -5,6 +5,7 @@ pub mod account;
 pub(crate) mod account_material;
 #[cfg(feature = "local-agent")]
 pub(crate) mod account_os;
+mod agent_connection_info;
 #[cfg(feature = "local-agent")]
 pub mod agent_state;
 pub mod cache;
@@ -51,6 +52,7 @@ pub mod events {
     };
 }
 pub mod local_agent {
+    pub use super::agent_connection_info::UserIspEndpoint;
     pub use super::types::{
         AgentConnectionInfo, Coordinates, LocalAgentSettings, NetshieldLevel, Restriction,
         WaitJail, WaitJailReason,
