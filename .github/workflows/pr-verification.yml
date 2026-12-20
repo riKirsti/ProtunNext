@@ -1,16 +1,46 @@
 name: Publish PR verification status
 on:
+  workflow_dispatch:
+    inputs:
+      rehearsal:
+        type: boolean
+        default: true
+      round:
+        type: number
+        default: 1
   workflow_run:
     workflows: [verification, security-erasure]
     types: [completed]
 permissions:
-  actions: read
+  actions: write
   contents: read
   pull-requests: read
   statuses: write
 jobs:
+  contract:
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Verify typed dispatch and offline recovery
+        env:
+          REHEARSAL: ${{ inputs.rehearsal }}
+          ROUND: ${{ inputs.round }}
+        run: |
+          test "$REHEARSAL" = true
+          test "$ROUND" = 1
+          python -m unittest discover -s scripts -p 'test_finish_automation.py'
+          python -m unittest discover -s scripts -p 'test_monitor_recovery.py'
   publish:
-    if: github.event.workflow_run.event == 'pull_request'
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.actor.login != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
