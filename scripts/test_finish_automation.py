@@ -113,6 +113,25 @@ class Autocomplete(unittest.TestCase):
             page["total_count"] = 2
             self.assertFalse(finish.unassigned_checks(123, run))
 
+    def test_exact_event_can_retry_an_unassigned_job_while_other_checks_run(self):
+        repo = dict(id=1, owner={"login": "owner"})
+        head = "a" * 40
+        base = "b" * 40
+        pr = dict(number=2, head=dict(sha=head, repo=repo), user=dict(login="user"), base=dict(repo=repo))
+        event = dict(id=42, event="pull_request", head_sha=head, head_branch="fix", head_repository=repo)
+        unsuccessful = dict(event, status="completed", conclusion="failure", pull_requests=[])
+        with (TemporaryDirectory() as folder, patch.dict(finish.os.environ, GITHUB_EVENT_PATH=folder + "/event"),
+              patch.object(finish, "open_pulls", return_value=[pr]),
+              patch.object(finish, "main_sha", return_value=base),
+              patch.object(finish, "verification_status") as status,
+              patch.object(finish, "unassigned_checks", return_value=True),
+              patch.object(finish, "api", side_effect=[dict(merge_base_commit=dict(sha=base)),
+                  dict(workflow_runs=[]), dict(workflow_runs=[unsuccessful]), None]) as api):
+            Path(folder, "event").write_text(json.dumps(dict(workflow_run=event)))
+            finish.pr_verification()
+            self.assertEqual(api.call_args.args, ("actions/runs/42/rerun-failed-jobs", {}, "POST"))
+            self.assertEqual(status.call_args.args[:2], (head, "pending"))
+
     def test_existing_release_is_left_intact(self):
         with (patch.object(finish, "fetch", return_value="a" * 40),
               patch.object(finish, "release_identity", return_value={"tag": "v99.1.2"}),

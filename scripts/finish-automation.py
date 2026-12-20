@@ -215,7 +215,7 @@ def pr_verification():
                 api(f"actions/runs/{run['id']}/rerun-failed-jobs", {}, "POST")
                 verification_status(head, "pending", "Retrying checks without an assigned runner")
                 return
-            return
+            continue
         conclusions.append(run["conclusion"])
     if len(conclusions) != len(CHECKS):
         return
@@ -325,7 +325,7 @@ def resume(update, base, head, *, ready=False):
 
 def outcome(state):
     print(f"Maintenance outcome: {state}")
-    if path := os.getenv("GITHUB_STEP_SUMMARY"):
+    if __name__ == "__main__" and (path := os.getenv("GITHUB_STEP_SUMMARY")):
         with open(path, "a", encoding="utf-8") as out:
             print(f"### Upstream round {int(os.getenv('RESUME_ROUND') or 0)} - {state}", file=out)
     return state

@@ -124,3 +124,13 @@ Verify the source release against the stable Cargo version, implementation
 coverage, frozen API contracts, vendor hashes, platform tests and linked
 erasure checks for the exact source commit. Verify live service and device
 behavior separately on each deployment target.
+
+### Package discovery
+
+After publishing a stable source release, the optional repository secret
+`OPENWRT_DISPATCH_TOKEN` enables an immediate request to run the package
+updater on its default branch. Scope a dedicated fine-grained token to
+`riKirsti/openwrt-tools` with Actions write access only. The receiver
+resolves the latest stable tag independently and checks the source commit.
+Without the secret or if delivery is uncertain, scheduled discovery recovers
+the update. Do not resend an ambiguous publication request.

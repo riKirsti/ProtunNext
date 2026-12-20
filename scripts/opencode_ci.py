@@ -89,11 +89,14 @@ def verify_models(output, session, selected=MODEL):
             raise ValueError("OpenCode assistant turn used a different provider or model")
         if message.get("error"):
             raise ValueError("OpenCode session contained an unsuccessful assistant turn")
-    print("Session counters", json.dumps(session_counts(exported["messages"])), flush=True)
+    counts = session_counts(exported["messages"])
+    print("Session counters", json.dumps(counts), flush=True)
     costs = [m.get("cost") for m in exported["messages"] if m["type"] in ("assistant", "compaction")]
     if all(type(cost) in (int, float) and math.isfinite(cost) and cost >= 0 for cost in costs):
+        model_policy.record_usage(model, counts, sum(costs), source="session")
         print(f"Session export USD estimate: {sum(costs):.8f}", flush=True)
     else:
+        model_policy.record_usage(model, counts, None, source="session")
         print("Session export cost unavailable", flush=True)
 
 

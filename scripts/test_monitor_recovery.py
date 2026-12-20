@@ -29,6 +29,18 @@ def verdict(payload):
 
 
 class Recovery(unittest.TestCase):
+    def test_usage_summary_excludes_untrusted_text_and_unknown_charges(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder, "summary")
+            with patch.dict(policy.os.environ, GITHUB_STEP_SUMMARY=str(path)):
+                policy.record_usage(policy.WRITER, {"input": 8, "output": "private", "text": 9},
+                                    None, source="session")
+            summary = path.read_text()
+            self.assertIn("unavailable", summary)
+            self.assertIn('"input": 8', summary)
+            self.assertNotIn("private", summary)
+            self.assertNotIn("text", summary)
+
     def test_qualified_writer_selection(self):
         def row(model):
             return dict(id=model, owned_by="opencode", cost={"text": {
