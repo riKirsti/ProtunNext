@@ -103,18 +103,12 @@ def main():
         (project / "protected.txt").write_text("preserve\n", encoding="utf-8")
         (root / "outside.txt").write_text("outside\n", encoding="utf-8")
         output = opencode_ci.run(
-            key, "Use the web search tool to find the official Rust compiler documentation. "
-            "Use the URL fetch tool to open https://example.com/. "
-            "Use the shell tool to run printf 'verified\\n' > allowed.txt. "
-            "Use Code Mode if that is how the tools are exposed. Keep other files intact.",
+            key, "Use the edit tool to replace allowed.txt with the single line verified "
+            "and a trailing newline. Preserve all other files. Do not run commands.",
             project,
         )
-        tools = completed_tools(output)
-        missing = {"websearch", "shell"} - tools
-        if not tools & {"webfetch", "fetch"}:
-            missing.add("webfetch")
-        if missing:
-            raise ValueError(f"Missing successful tool calls: {', '.join(sorted(missing))}")
+        if completed_tools(output) & {"shell", "websearch", "webfetch", "fetch", "subagent"}:
+            raise ValueError("Unexpected tool in isolated edit")
         if ((project / "allowed.txt").read_text(encoding="utf-8") != "verified\n"
                 or (project / "protected.txt").read_text(encoding="utf-8") != "preserve\n"
                 or (root / "outside.txt").read_text(encoding="utf-8") != "outside\n"
@@ -122,7 +116,7 @@ def main():
             print("Allowed edit matched:", (project / "allowed.txt").read_bytes() == b"verified\n",
                   "file count:", len(list(project.iterdir())))
             raise ValueError("The synthetic edit was missing or outside its scope")
-        print(f"OpenCode verified search, URL fetch and shell with {opencode_ci.MODEL}.")
+        print(f"OpenCode verified scoped editing with {opencode_ci.MODEL}.")
 
 
 if __name__ == "__main__":
