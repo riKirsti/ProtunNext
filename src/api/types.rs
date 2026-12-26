@@ -254,12 +254,15 @@ pub enum NetshieldLevel {
     AdsAndMalwareFilter,
     AdultAndAdsAndMalwareFilter,
 }
-#[derive(Debug, Clone, Default, PartialEq)]
+/// Server-observed connection details. Debug formatting redacts the user's
+/// ISP address, port, name and coordinates.
+#[derive(Clone, Default, PartialEq)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct AgentConnectionInfo {
     pub server_exit_v4: Option<IpAddress>,
     pub server_exit_v6: Option<IpAddress>,
     pub server_mtu: Option<u16>,
+    /// The original address reported by the Local Agent, possibly with a port.
     pub user_isp_ip: Option<String>,
     pub user_isp_country_code: Option<String>,
     pub user_isp_name: Option<String>,

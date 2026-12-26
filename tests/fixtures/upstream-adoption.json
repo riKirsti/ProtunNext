@@ -1,1418 +1,204 @@
 {
-  "from": "a498c38ae6ffb0e68e7190b2831ef985d73fa6da",
-  "to": "4bdad7ae99b4f9247e944744857d7192f4abeebf",
+  "from": "4bdad7ae99b4f9247e944744857d7192f4abeebf",
+  "to": "afc66f64f6c8d977b7ca247a18554484f960a591",
   "files": [
     {
       "path": "Cargo.toml",
-      "status": "ported",
-      "reason": "Enable RCRL one-shot issuance on the existing account transport with locked dependencies.",
+      "status": "already-covered",
       "evidence": [
-        "src/api/cert_refresh.rs"
+        "src/api/account.rs",
+        "src/api/cert_refresh.rs",
+        "src/api/supervisor/services.rs"
       ],
-      "tests": [
-        "src/api/cert_refresh.rs::issue_over_loopback_retries_conflicts_once_and_cancels_on_connect"
-      ]
-    },
-    {
-      "path": "src/api/cert_refresh.rs",
-      "status": "ported",
-      "reason": "Expose per-user certificate operations and policy checks.",
-      "evidence": [
-        "src/api/cert_refresh.rs"
-      ],
-      "tests": [
-        "src/api/cert_refresh.rs::scheduled_work_checks_policy_activity_and_persisted_time"
-      ]
+      "reason": "The account service and standalone certificate refresh already use RCRL 2.1.0. The independent engine and local-service supervisor do not link pvpnclient or proton-pfff-module, so their manifest changes do not carry over. The package version is deferred until the remaining capabilities are accounted for."
     },
     {
       "path": "src/api/connection.rs",
-      "status": "ported",
-      "reason": "Acquire coordination before supervisor initialization and release on exit.",
-      "evidence": [
-        "src/api/supervisor.rs"
-      ],
-      "tests": [
-        "src/api/supervisor.rs::supervisor_respects_account_activity_and_interrupts_queued_work"
-      ]
-    },
-    {
-      "path": "src/api/connection_unix.rs",
-      "status": "ported",
-      "reason": "Pass Unix startup through the coordinated platform constructor.",
-      "evidence": [
-        "src/api/supervisor.rs"
-      ],
-      "tests": [
-        "tests/api_connection.rs::offline_peer_update_switch_and_shutdown_use_protected_sockets"
-      ]
-    },
-    {
-      "path": "src/api/coordination.rs",
-      "status": "ported",
-      "reason": "Expose per-account coordination with OS leases or a supplied host backend.",
-      "evidence": [
-        "src/api/coordination.rs"
-      ],
-      "tests": [
-        "src/api/coordination.rs::account_paths_and_leases_are_independent"
-      ]
+      "status": "unresolved",
+      "evidence": [],
+      "reason": ""
     },
     {
       "path": "src/api/events.rs",
+      "status": "unresolved",
+      "evidence": [],
+      "reason": ""
+    },
+    {
+      "path": "src/api/local_agent.rs",
       "status": "ported",
-      "reason": "Deliver peer authorization with a request identifier to reject stale replies.",
       "evidence": [
+        "src/api/agent_connection_info.rs",
         "src/api/types.rs"
       ],
+      "reason": "AgentConnectionInfo keeps the public raw string and offers typed address and port through an additive accessor, while Rust Debug preserves the presence of ISP details without revealing them.",
       "tests": [
-        "src/api/supervisor/services/portal.rs::only_approved_virtual_clients_reach_a_protected_socket"
-      ]
-    },
-    {
-      "path": "src/api/mod.rs",
-      "status": "ported",
-      "reason": "Export refresh, coordination, service event and DNS types.",
-      "evidence": [
-        "src/api/mod.rs"
-      ],
-      "tests": [
-        "src/api/supervisor/services.rs::dns_is_connection_scoped"
-      ]
-    },
-    {
-      "path": "src/api/test_utils/muon_test_auth.rs",
-      "status": "ported",
-      "reason": "Share the explicit host transport between test login and background certificate work.",
-      "evidence": [
-        "src/api/host.rs"
-      ],
-      "tests": [
-        "src/api/test_utils/muon_test_auth.rs::host_adapter_reads_and_writes_real_loopback_tcp"
-      ]
-    },
-    {
-      "path": "src/api/test_utils/test_config_parser.rs",
-      "status": "ported",
-      "reason": "Build sample configurations without a coordinator by default.",
-      "evidence": [
-        "src/api/test_utils/test_config_parser.rs"
-      ],
-      "tests": [
-        "src/api/test_utils/test_config_parser.rs::sample_modes_keys_peers_fork_defaults_and_malformed_inputs"
-      ]
-    },
-    {
-      "path": "src/api/tests/coordinated_connection_tests.rs",
-      "status": "ported",
-      "reason": "Exercise connection priority, cancellation and modes at the supervisor boundary.",
-      "evidence": [
-        "src/api/supervisor.rs"
+        "src/api/agent_connection_info.rs::debug_redacts_present_isp_details",
+        "src/api/agent_connection_info.rs::debug_distinguishes_unset_isp_details",
+        "src/api/supervisor/account_endpoint_tests.rs::connected_state_splits_remote_real_without_changing_original_address"
       ],
       "behaviors": {
-        "L78": {
-          "reason": "Contract under test in supervisor_respects_account_activity_and_interrupts_queued_work: a local agent connection waits for the refresh before reading the cache.",
-          "test": "src/api/supervisor.rs::supervisor_respects_account_activity_and_interrupts_queued_work"
-        },
-        "L97": {
-          "reason": "Contract under test in connection_wait_is_bounded_even_if_the_writer_stalls: a local agent connection goes ahead when the refresh does not stop.",
-          "test": "src/api/coordination.rs::connection_wait_is_bounded_even_if_the_writer_stalls"
-        },
-        "L108": {
-          "reason": "Contract under test in supervisor_respects_account_activity_and_interrupts_queued_work: disconnecting does not wait for a refresh that does not stop.",
-          "test": "src/api/supervisor.rs::supervisor_respects_account_activity_and_interrupts_queued_work"
-        },
-        "L127": {
-          "reason": "Contract under test in supervisor_respects_account_activity_and_interrupts_queued_work: a local agent connection is active until its thread exits.",
-          "test": "src/api/supervisor.rs::supervisor_respects_account_activity_and_interrupts_queued_work"
-        },
-        "L139": {
-          "reason": "Contract under test in supervisor_respects_account_activity_and_interrupts_queued_work: a connection that is not local agent does not take part.",
-          "test": "src/api/supervisor.rs::supervisor_respects_account_activity_and_interrupts_queued_work"
-        },
-        "L152": {
-          "reason": "Contract under test in supervisor_respects_account_activity_and_interrupts_queued_work: a connection without coordination does not wait.",
-          "test": "src/api/supervisor.rs::supervisor_respects_account_activity_and_interrupts_queued_work"
-        }
-      },
-      "tests": [
-        "src/api/supervisor.rs::supervisor_respects_account_activity_and_interrupts_queued_work",
-        "src/api/coordination.rs::connection_wait_is_bounded_even_if_the_writer_stalls"
-      ]
-    },
-    {
-      "path": "src/api/tests/dummy_connection_tests.rs",
-      "status": "ported",
-      "reason": "Exercise public connection actions through loopback transports, capture files and the virtual listener.",
-      "evidence": [
-        "src/api/supervisor/services.rs"
-      ],
-      "behaviors": {
-        "L242": {
-          "reason": "disconnect while the second handshake is outstanding",
-          "test": "tests/api_connection.rs::offline_peer_update_switch_and_shutdown_use_protected_sockets"
-        },
-        "L262": {
-          "reason": "issue stats and connectivity commands after joining",
-          "test": "tests/api_connection.rs::offline_peer_update_switch_and_shutdown_use_protected_sockets"
-        },
-        "L281": {
-          "reason": "assert one protection callback after a metadata edit",
-          "test": "tests/api_connection.rs::compatibility_supervisor_handshakes_without_tun_retains_peer_and_recovers_network"
-        },
-        "L309": {
-          "reason": "replace peers before network up",
-          "test": "tests/api_connection.rs::offline_peer_update_switch_and_shutdown_use_protected_sockets"
-        },
-        "L339": {
-          "reason": "hold the first handshake until network up, then replace the socket",
-          "test": "tests/api_connection.rs::offline_peer_update_switch_and_shutdown_use_protected_sockets"
-        },
-        "L371": {
-          "reason": "reconnect the loopback peer across connectivity changes",
-          "test": "tests/api_connection.rs::compatibility_supervisor_handshakes_without_tun_retains_peer_and_recovers_network"
-        },
-        "L391": {
-          "reason": "pvpnclient dummy close events are absent from the worker snapshot protocol",
-          "exclusion": "engine"
-        },
-        "L423": {
-          "reason": "the dummy engine injects unreachable errors directly into its own transport plan",
-          "exclusion": "engine"
-        },
-        "L458": {
-          "reason": "the dummy IPv6 endpoint exists only inside its simulated network",
-          "exclusion": "engine"
-        },
-        "L490": {
-          "reason": "the mock retry clock is private to the dummy transport",
-          "exclusion": "engine"
-        },
-        "L525": {
-          "reason": "the supervisor checks descriptor ownership during an active connection",
-          "test": "tests/api_connection.rs::compatibility_supervisor_handshakes_without_tun_retains_peer_and_recovers_network"
-        },
-        "L561": {
-          "reason": "verify invalid descriptor updates cannot apply accompanying peers",
-          "test": "tests/api_connection.rs::compatibility_supervisor_handshakes_without_tun_retains_peer_and_recovers_network"
-        },
-        "L619": {
-          "reason": "observe capture control events during active transport",
-          "test": "tests/api_connection.rs::managed_capture_lifecycle_timing"
-        },
-        "L657": {
-          "reason": "check actual pcap growth from startup",
-          "test": "tests/api_connection.rs::compatibility_supervisor_handshakes_without_tun_retains_peer_and_recovers_network"
-        },
-        "L684": {
-          "reason": "stop on the configured file boundary",
-          "test": "tests/capture_controls.rs::capture_append_overwrite_limits_and_stop_events_use_real_files"
-        },
-        "L714": {
-          "reason": "exercise capture transitions across worker changes",
-          "test": "tests/api_connection.rs::managed_capture_lifecycle_timing"
-        },
-        "L750": {
-          "reason": "wait for a fresh connection statistics callback",
-          "test": "tests/api_connection.rs::compatibility_supervisor_handshakes_without_tun_retains_peer_and_recovers_network"
-        },
-        "L781": {
-          "reason": "Validate configured DNS reuse and rejection of unrelated replies on the virtual listener.",
-          "test": "src/api/supervisor/services/portal.rs::configured_resolver_is_reused_and_rejects_unrelated_replies"
-        },
-        "L797": {
-          "reason": "require matching service, address and port in the authorization event",
-          "test": "src/api/supervisor/services.rs::forwards_peer_and_honors_allow_and_deny"
-        },
-        "L815": {
-          "reason": "return true to the waiting host listener",
-          "test": "src/api/supervisor/services/portal.rs::only_approved_virtual_clients_reach_a_protected_socket"
-        },
-        "L832": {
-          "reason": "return false to the waiting host listener",
-          "test": "src/api/supervisor/services/portal.rs::only_approved_virtual_clients_reach_a_protected_socket"
-        }
-      },
-      "tests": [
-        "tests/api_connection.rs::offline_peer_update_switch_and_shutdown_use_protected_sockets",
-        "tests/api_connection.rs::compatibility_supervisor_handshakes_without_tun_retains_peer_and_recovers_network",
-        "tests/api_connection.rs::managed_capture_lifecycle_timing",
-        "tests/capture_controls.rs::capture_append_overwrite_limits_and_stop_events_use_real_files",
-        "src/api/supervisor/services/portal.rs::configured_resolver_is_reused_and_rejects_unrelated_replies",
-        "src/api/supervisor/services.rs::forwards_peer_and_honors_allow_and_deny",
-        "src/api/supervisor/services/portal.rs::only_approved_virtual_clients_reach_a_protected_socket"
-      ]
-    },
-    {
-      "path": "src/api/tests/dummy_local_agent_tests.rs",
-      "status": "ported",
-      "reason": "Drive server policy and settings using the native Local Agent state machine.",
-      "evidence": [
-        "src/api/agent_state.rs"
-      ],
-      "behaviors": {
-        "L311": {
-          "reason": "verify settings commands sent to the active account service",
-          "test": "src/api/supervisor/account.rs::interface_updates_do_not_reapply_account_settings"
-        },
-        "L345": {
-          "reason": "retain reported values separately from requested settings",
-          "test": "src/api/agent_state.rs::settings_are_server_observed_and_jails_gate_connected_state"
-        },
-        "L422": {
-          "reason": "translate a policy refusal into a typed event",
-          "test": "src/api/agent_state.rs::settings_are_server_observed_and_jails_gate_connected_state"
-        },
-        "L487": {
-          "reason": "persist generated credentials in the connection format",
-          "test": "src/api/cert_refresh.rs::key_rotation_is_staged_until_certificate_validation"
-        },
-        "L531": {
-          "reason": "the simulated low-plan entitlement transition depends on the upstream dummy server",
-          "exclusion": "test-harness"
-        },
-        "L571": {
-          "reason": "separate account settings changes from interface updates",
-          "test": "src/api/supervisor/account.rs::interface_updates_do_not_reapply_account_settings"
-        }
-      },
-      "tests": [
-        "src/api/supervisor/account.rs::interface_updates_do_not_reapply_account_settings",
-        "src/api/agent_state.rs::settings_are_server_observed_and_jails_gate_connected_state",
-        "src/api/cert_refresh.rs::key_rotation_is_staged_until_certificate_validation"
-      ]
-    },
-    {
-      "path": "src/api/tests/dummy_protocol.rs",
-      "status": "not-applicable",
-      "reason": "The pvpnclient dummy wire protocol has no consumer in the independent supervisor.",
-      "evidence": [
-        "src/api/supervisor/services.rs"
-      ],
-      "exclusion": "test-harness"
-    },
-    {
-      "path": "src/api/tests/mod.rs",
-      "status": "ported",
-      "reason": "Register the coordination suite alongside supervisor tests.",
-      "evidence": [
-        "src/api/supervisor.rs"
-      ],
-      "tests": [
-        "src/api/supervisor.rs::supervisor_respects_account_activity_and_interrupts_queued_work"
-      ]
-    },
-    {
-      "path": "src/api/tests/real_connection_tests.rs",
-      "status": "ported",
-      "reason": "Update native loopback configuration construction for optional coordination.",
-      "evidence": [
-        "tests/api_connection.rs"
-      ],
-      "tests": [
-        "tests/api_connection.rs::compatibility_supervisor_handshakes_without_tun_retains_peer_and_recovers_network"
-      ]
-    },
-    {
-      "path": "src/api/tests/test_helpers.rs",
-      "status": "ported",
-      "reason": "Keep test helper connections independent of account locks unless requested.",
-      "evidence": [
-        "tests/api_connection.rs"
-      ],
-      "tests": [
-        "tests/api_connection.rs::offline_peer_update_switch_and_shutdown_use_protected_sockets"
-      ]
-    },
-    {
-      "path": "src/api/tests/unix_connection_tests.rs",
-      "status": "ported",
-      "reason": "Use UDP loopback and cache contracts to observe connection behavior without a TUN.",
-      "evidence": [
-        "tests/api_connection.rs"
-      ],
-      "behaviors": {
-        "L136": {
-          "reason": "receive the initial WireGuard datagram while connecting",
-          "test": "tests/api_connection.rs::offline_peer_update_switch_and_shutdown_use_protected_sockets"
-        },
-        "L152": {
-          "reason": "observe the protector callback before accepting handshake data",
-          "test": "tests/api_connection.rs::offline_peer_update_switch_and_shutdown_use_protected_sockets"
-        },
-        "L164": {
-          "reason": "the independent session backend owns its own retransmission clock",
-          "exclusion": "engine"
-        },
-        "L178": {
-          "reason": "read back a persisted identity through the connection key loader",
-          "test": "src/api/supervisor.rs::supplied_keys_bypass_the_cache"
-        },
-        "L197": {
-          "reason": "ensure a supplied WireGuard key leaves the private-key entry empty",
-          "test": "src/api/supervisor.rs::supplied_keys_bypass_the_cache"
-        },
-        "L210": {
-          "reason": "put a lower priority value second and receive its handshake first",
-          "test": "tests/api_connection.rs::offline_peer_update_switch_and_shutdown_use_protected_sockets"
-        },
-        "L226": {
-          "reason": "verify fresh socket protection after NetworkSwitch",
-          "test": "tests/api_connection.rs::offline_peer_update_switch_and_shutdown_use_protected_sockets"
-        },
-        "L243": {
-          "reason": "restore a protected socket after losing connectivity",
-          "test": "tests/api_connection.rs::compatibility_supervisor_handshakes_without_tun_retains_peer_and_recovers_network"
-        },
-        "L287": {
-          "reason": "check random and curated domain selection",
-          "test": "src/stealth.rs::sni_strategies_produce_dns_names_and_stable_top_selection"
-        },
-        "L305": {
-          "reason": "check the capture file after handshakes without a reply",
-          "test": "tests/api_connection.rs::offline_peer_update_switch_and_shutdown_use_protected_sockets"
-        }
-      },
-      "tests": [
-        "tests/api_connection.rs::offline_peer_update_switch_and_shutdown_use_protected_sockets",
-        "src/api/supervisor.rs::supplied_keys_bypass_the_cache",
-        "tests/api_connection.rs::compatibility_supervisor_handshakes_without_tun_retains_peer_and_recovers_network",
-        "src/stealth.rs::sni_strategies_produce_dns_names_and_stable_top_selection"
-      ]
-    },
-    {
-      "path": "src/api/type_conversions.rs",
-      "status": "ported",
-      "reason": "Validate key sizes and IP parsing at the binding boundary.",
-      "evidence": [
-        "src/api/types.rs"
-      ],
-      "behaviors": {
-        "L462": {
-          "reason": "Contract under test in wrong_length_key_fails: wrong length key fails.",
-          "test": "src/api/types.rs::wrong_length_key_fails"
-        },
-        "L472": {
-          "reason": "Contract under test in server_ip_that_is_not_an_ip_fails: server ip that is not an ip fails.",
-          "test": "src/api/types.rs::server_ip_that_is_not_an_ip_fails"
-        }
-      },
-      "tests": [
-        "src/api/types.rs::wrong_length_key_fails",
-        "src/api/types.rs::server_ip_that_is_not_an_ip_fails"
-      ]
-    },
-    {
-      "path": "src/api/windows/connection_windows.rs",
-      "status": "ported",
-      "reason": "Windows shares the same platform startup guard and bypass for absent coordination.",
-      "evidence": [
-        "src/api/supervisor.rs"
-      ],
-      "tests": [
-        "src/api/supervisor.rs::supervisor_respects_account_activity_and_interrupts_queued_work"
-      ]
-    },
-    {
-      "path": "src/cert_refresh/mod.rs",
-      "status": "ported",
-      "reason": "Keep issuance with the account API behind the local-agent feature.",
-      "evidence": [
-        "src/api/cert_refresh.rs"
-      ],
-      "tests": [
-        "src/api/cert_refresh.rs::key_rotation_is_staged_until_certificate_validation"
-      ]
-    },
-    {
-      "path": "src/cert_refresh/proton_api.rs",
-      "status": "ported",
-      "reason": "Use the host connector with dedicated selector persistence and staged credential rotation.",
-      "evidence": [
-        "src/api/cert_refresh.rs"
-      ],
-      "tests": [
-        "src/api/cert_refresh.rs::issue_over_loopback_retries_conflicts_once_and_cancels_on_connect"
-      ]
-    },
-    {
-      "path": "src/cert_refresh/refresh.rs",
-      "status": "ported",
-      "reason": "Use a bounded job with cancellation and up to two issuer calls on key conflict.",
-      "evidence": [
-        "src/api/cert_refresh.rs"
-      ],
-      "tests": [
-        "src/api/cert_refresh.rs::issue_over_loopback_retries_conflicts_once_and_cancels_on_connect"
-      ]
-    },
-    {
-      "path": "src/cert_refresh/schedule.rs",
-      "status": "ported",
-      "reason": "Compute retries relative to issue time, expiry and the refresh gap.",
-      "evidence": [
-        "src/api/cert_refresh.rs"
-      ],
-      "behaviors": {
-        "L145": {
-          "reason": "Contract under test in retry_window_respects_margin_delay_and_overflow: a failure is retried half way to the expiry.",
-          "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
-        },
-        "L150": {
-          "reason": "Contract under test in retry_window_respects_margin_delay_and_overflow: a failure is not retried before retry after.",
-          "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
-        },
-        "L156": {
-          "reason": "Contract under test in retry_window_respects_margin_delay_and_overflow: a retry after that reaches too close to the expiry ends the retries.",
-          "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
-        },
-        "L162": {
-          "reason": "Contract under test in retry_window_respects_margin_delay_and_overflow: a huge retry after ends the retries.",
-          "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
-        },
-        "L168": {
-          "reason": "Contract under test in retry_window_respects_margin_delay_and_overflow: retries of a day long certificate end 30 minutes before the expiry.",
-          "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
-        },
-        "L177": {
-          "reason": "Contract under test in retry_window_respects_margin_delay_and_overflow: a ten minute certificate is retried until shortly before its expiry.",
-          "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
-        },
-        "L187": {
-          "reason": "Contract under test in retry_window_respects_margin_delay_and_overflow: after a success the next refresh is at the refresh time.",
-          "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
-        },
-        "L194": {
-          "reason": "Contract under test in retry_window_respects_margin_delay_and_overflow: after a success a refresh time that has passed does not refresh again at once.",
-          "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
-        },
-        "L205": {
-          "reason": "Contract under test in retry_window_respects_margin_delay_and_overflow: the lifetime runs from issue to expiry.",
-          "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
-        }
-      },
-      "tests": [
-        "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
-      ]
-    },
-    {
-      "path": "src/cert_refresh/tests.rs",
-      "status": "ported",
-      "reason": "Exercise a local HTTP issuer plus cache, policy and retry invariants.",
-      "evidence": [
-        "src/api/cert_refresh.rs"
-      ],
-      "behaviors": {
-        "L239": {
-          "reason": "Contract under test in key_rotation_is_staged_until_certificate_validation: a missing key is created and stored in the format the connection reads.",
-          "test": "src/api/cert_refresh.rs::key_rotation_is_staged_until_certificate_validation"
-        },
-        "L250": {
-          "reason": "Contract under test in key_rotation_is_staged_until_certificate_validation: a stored key is reused.",
-          "test": "src/api/cert_refresh.rs::key_rotation_is_staged_until_certificate_validation"
-        },
-        "L263": {
-          "reason": "Contract under test in key_rotation_is_staged_until_certificate_validation: an unreadable key is replaced.",
-          "test": "src/api/cert_refresh.rs::key_rotation_is_staged_until_certificate_validation"
-        },
-        "L274": {
-          "reason": "Contract under test in issue_over_loopback_retries_conflicts_once_and_cancels_on_connect: a certificate is stored and the times of the api are returned.",
-          "test": "src/api/cert_refresh.rs::issue_over_loopback_retries_conflicts_once_and_cancels_on_connect"
-        },
-        "L295": {
-          "reason": "Contract under test in issue_over_loopback_retries_conflicts_once_and_cancels_on_connect: a rejected key is replaced and the request is repeated once.",
-          "test": "src/api/cert_refresh.rs::issue_over_loopback_retries_conflicts_once_and_cancels_on_connect"
-        },
-        "L313": {
-          "reason": "Contract under test in issue_over_loopback_retries_conflicts_once_and_cancels_on_connect: a second rejected key fails the refresh.",
-          "test": "src/api/cert_refresh.rs::issue_over_loopback_retries_conflicts_once_and_cancels_on_connect"
-        },
-        "L325": {
-          "reason": "Contract under test in issue_over_loopback_retries_conflicts_once_and_cancels_on_connect: a fork selector the api does not accept needs a new one.",
-          "test": "src/api/cert_refresh.rs::issue_over_loopback_retries_conflicts_once_and_cancels_on_connect"
-        },
-        "L337": {
-          "reason": "Contract under test in issue_over_loopback_retries_conflicts_once_and_cancels_on_connect: a session rejected while fetching is removed.",
-          "test": "src/api/cert_refresh.rs::issue_over_loopback_retries_conflicts_once_and_cancels_on_connect"
-        },
-        "L349": {
-          "reason": "Test retry calculation independently of the HTTP failure type for a failure to open the session is reported as retryable.",
-          "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
-        },
-        "L360": {
-          "reason": "Test retry calculation independently of the HTTP failure type for a failed request is reported as retryable and stores no certificate.",
-          "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
-        },
-        "L371": {
-          "reason": "Contract under test in scheduled_work_checks_policy_activity_and_persisted_time: a refresh does nothing while a connection is active.",
-          "test": "src/api/cert_refresh.rs::scheduled_work_checks_policy_activity_and_persisted_time"
-        },
-        "L385": {
-          "reason": "Contract under test in issue_over_loopback_retries_conflicts_once_and_cancels_on_connect: a connection starting cancels the refresh and what was stored stays.",
-          "test": "src/api/cert_refresh.rs::issue_over_loopback_retries_conflicts_once_and_cancels_on_connect"
-        },
-        "L410": {
-          "reason": "Cancel an in-flight HTTP request on connection startup. A separately blocked OS resolver is not simulated.",
-          "test": "src/api/cert_refresh.rs::issue_over_loopback_retries_conflicts_once_and_cancels_on_connect"
-        },
-        "L437": {
-          "reason": "Contract under test in key_rotation_is_staged_until_certificate_validation: the connection accepts what the refresh stored.",
-          "test": "src/api/cert_refresh.rs::key_rotation_is_staged_until_certificate_validation"
-        },
-        "L498": {
-          "reason": "Contract under test in scheduled_work_checks_policy_activity_and_persisted_time: the manager reports a config the api can not be reached with.",
-          "test": "src/api/cert_refresh.rs::scheduled_work_checks_policy_activity_and_persisted_time"
-        },
-        "L508": {
-          "reason": "Contract under test in scheduled_work_checks_policy_activity_and_persisted_time: the manager skips the refresh while a connection of the user is active.",
-          "test": "src/api/cert_refresh.rs::scheduled_work_checks_policy_activity_and_persisted_time"
-        },
-        "L519": {
-          "reason": "Contract under test in issue_over_loopback_retries_conflicts_once_and_cancels_on_connect: a forced refresh opens the session from what is stored.",
-          "test": "src/api/cert_refresh.rs::issue_over_loopback_retries_conflicts_once_and_cancels_on_connect"
-        },
-        "L531": {
-          "reason": "Contract under test in scheduled_work_checks_policy_activity_and_persisted_time: a forced refresh without a usable session removes it and needs a new one.",
-          "test": "src/api/cert_refresh.rs::scheduled_work_checks_policy_activity_and_persisted_time"
-        },
-        "L544": {
-          "reason": "Contract under test in queued_refresh_rechecks_the_committed_cache_and_clock: a forced refresh that invalidates removes the certificate first.",
-          "test": "src/api/cert_refresh.rs::queued_refresh_rechecks_the_committed_cache_and_clock"
-        },
-        "L556": {
-          "reason": "Contract under test in queued_refresh_rechecks_the_committed_cache_and_clock: a forced refresh keeps the certificate until a new one is stored.",
-          "test": "src/api/cert_refresh.rs::queued_refresh_rechecks_the_committed_cache_and_clock"
-        },
-        "L569": {
-          "reason": "Contract under test in issue_over_loopback_retries_conflicts_once_and_cancels_on_connect: a selector does not remove a stored session that is not the one in use.",
-          "test": "src/api/cert_refresh.rs::issue_over_loopback_retries_conflicts_once_and_cancels_on_connect"
-        },
-        "L584": {
-          "reason": "Contract under test in retry_window_respects_margin_delay_and_overflow: a failure is retried half way to the expiry of the stored certificate.",
-          "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
-        },
-        "L596": {
-          "reason": "Contract under test in retry_window_respects_margin_delay_and_overflow: a failure is not retried before the api asks for.",
-          "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
-        },
-        "L608": {
-          "reason": "Contract under test in retry_window_respects_margin_delay_and_overflow: a failure without a certificate is retried after the refresh gap.",
-          "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
-        },
-        "L620": {
-          "reason": "Test retry calculation independently of the HTTP failure type for an invalidating forced refresh that fails is retried after the refresh gap.",
-          "test": "src/api/cert_refresh.rs::queued_refresh_rechecks_the_committed_cache_and_clock"
-        },
-        "L632": {
-          "reason": "Contract under test in retry_window_respects_margin_delay_and_overflow: a failure that will not pass is not retried.",
-          "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
-        },
-        "L643": {
-          "reason": "Test retry calculation independently of the HTTP failure type for a failure to open the stored session is retried.",
-          "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
-        },
-        "L655": {
-          "reason": "Contract under test in scheduled_work_checks_policy_activity_and_persisted_time: the stored certificate is due at its refresh time.",
-          "test": "src/api/cert_refresh.rs::scheduled_work_checks_policy_activity_and_persisted_time"
-        },
-        "L670": {
-          "reason": "Contract under test in queued_refresh_rechecks_the_committed_cache_and_clock: a scheduled refresh that waited for another one is not due any more.",
-          "test": "src/api/cert_refresh.rs::queued_refresh_rechecks_the_committed_cache_and_clock"
-        },
-        "L694": {
-          "reason": "Contract under test in queued_refresh_rechecks_the_committed_cache_and_clock: a scheduled refresh that waited reads the time after the wait.",
-          "test": "src/api/cert_refresh.rs::queued_refresh_rechecks_the_committed_cache_and_clock"
-        },
-        "L721": {
-          "reason": "Contract under test in scheduled_work_checks_policy_activity_and_persisted_time: the scheduled refresh follows the managers clock.",
-          "test": "src/api/cert_refresh.rs::scheduled_work_checks_policy_activity_and_persisted_time"
-        },
-        "L733": {
-          "reason": "Contract under test in scheduled_work_checks_policy_activity_and_persisted_time: nothing is scheduled while the policy says no.",
-          "test": "src/api/cert_refresh.rs::scheduled_work_checks_policy_activity_and_persisted_time"
-        },
-        "L758": {
-          "reason": "Contract under test in retry_window_respects_margin_delay_and_overflow: a refresh time that has passed is not scheduled right away.",
-          "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
-        },
-        "L775": {
-          "reason": "Contract under test in retry_window_respects_margin_delay_and_overflow: the lifetime of the stored certificate comes from its issue time.",
-          "test": "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow"
-        },
-        "L812": {
-          "reason": "Contract under test in lock_errors_postpone_jobs_without_preventing_connections: a refresh that can not look for connections fails to be retried.",
-          "test": "src/api/cert_refresh.rs::lock_errors_postpone_jobs_without_preventing_connections"
-        },
-        "L823": {
-          "reason": "Inject a failed activity probe at startup. The periodic probe uses the same failure path but late failure is not separately timed.",
-          "test": "src/api/cert_refresh.rs::lock_errors_postpone_jobs_without_preventing_connections"
-        },
-        "L852": {
-          "reason": "Contract under test in logout_and_waiting_jobs_serialize_before_cache_access: clearing the cache stops a running refresh first.",
-          "test": "src/api/cert_refresh.rs::logout_and_waiting_jobs_serialize_before_cache_access"
-        },
-        "L877": {
-          "reason": "Contract under test in logout_and_waiting_jobs_serialize_before_cache_access: clearing the cache without a refresh clears it at once.",
-          "test": "src/api/cert_refresh.rs::logout_and_waiting_jobs_serialize_before_cache_access"
-        }
-      },
-      "tests": [
-        "src/api/cert_refresh.rs::key_rotation_is_staged_until_certificate_validation",
-        "src/api/cert_refresh.rs::issue_over_loopback_retries_conflicts_once_and_cancels_on_connect",
-        "src/api/cert_refresh.rs::retry_window_respects_margin_delay_and_overflow",
-        "src/api/cert_refresh.rs::scheduled_work_checks_policy_activity_and_persisted_time",
-        "src/api/cert_refresh.rs::queued_refresh_rechecks_the_committed_cache_and_clock",
-        "src/api/cert_refresh.rs::lock_errors_postpone_jobs_without_preventing_connections",
-        "src/api/cert_refresh.rs::logout_and_waiting_jobs_serialize_before_cache_access"
-      ]
-    },
-    {
-      "path": "src/connection/local_agent_handler.rs",
-      "status": "ported",
-      "reason": "Preserve endpoint and invalid-session details across account errors.",
-      "evidence": [
-        "src/api/account.rs"
-      ],
-      "tests": [
-        "src/api/account.rs::refresh_token_flag_matches_upstream_http_and_proton_error_codes"
-      ]
-    },
-    {
-      "path": "src/connection/mio/socket_factory_unix.rs",
-      "status": "already-covered",
-      "reason": "The nonblocking socket waits for connect while the framed queue owns the first write.",
-      "evidence": [
-        "src/network/socket.rs"
-      ],
-      "tests": [
-        "src/stream.rs::first_frame_precedes_later_writes_after_connect"
-      ]
-    },
-    {
-      "path": "src/connection/mio/streams.rs",
-      "status": "ported",
-      "reason": "Keep queued frames ordered through initial backpressure instead of passing a separate buffer to mio.",
-      "evidence": [
-        "src/stream.rs"
-      ],
-      "tests": [
-        "src/stream.rs::first_frame_precedes_later_writes_after_connect"
-      ]
-    },
-    {
-      "path": "src/connection/mio/tcp.rs",
-      "status": "ported",
-      "reason": "Complete partial TCP writes using the existing frame cursor.",
-      "evidence": [
-        "src/stream.rs"
-      ],
-      "tests": [
-        "src/stream.rs::short_writes_and_backpressure_preserve_exact_frame"
-      ]
-    },
-    {
-      "path": "src/connection/pvpn_client.rs",
-      "status": "ported",
-      "reason": "Serve approved virtual SOCKS connections over protected host sockets.",
-      "evidence": [
-        "src/api/supervisor/services/portal.rs"
-      ],
-      "tests": [
-        "src/api/supervisor/services/portal.rs::only_approved_virtual_clients_reach_a_protected_socket"
-      ]
-    },
-    {
-      "path": "src/connection/pvpn_connection.rs",
-      "status": "ported",
-      "reason": "Dispatch local-service events through the supervisor and cancel requests on shutdown.",
-      "evidence": [
-        "src/api/supervisor.rs"
-      ],
-      "tests": [
-        "src/api/supervisor/services/portal.rs::only_approved_virtual_clients_reach_a_protected_socket"
-      ]
-    },
-    {
-      "path": "src/connection/streams.rs",
-      "status": "ported",
-      "reason": "Own pending initial data at the shared stream layer for both platforms.",
-      "evidence": [
-        "src/stream.rs"
-      ],
-      "tests": [
-        "src/stream.rs::first_frame_precedes_later_writes_after_connect"
-      ]
-    },
-    {
-      "path": "src/connection/tests/local_agent_handler_tests.rs",
-      "status": "ported",
-      "reason": "Verify jail mapping and reset server-specific observations on peer replacement.",
-      "evidence": [
-        "src/api/supervisor/account.rs"
-      ],
-      "behaviors": {
-        "L139": {
-          "reason": "map account restrictions to distinct user actions",
-          "test": "src/api/agent_state.rs::user_jails_are_mapped_to_actionable_reasons"
-        },
-        "L181": {
-          "reason": "retain jails for metadata changes and discard them on identity changes",
-          "test": "src/api/supervisor/account.rs::same_agent_identity_keeps_observed_state_but_changed_identity_clears_it"
-        },
-        "L209": {
-          "reason": "prevent mixing partial counters across agent lifetimes",
-          "test": "src/api/supervisor/account.rs::partial_stats_do_not_cross_agent_reconnects"
-        }
-      },
-      "tests": [
-        "src/api/agent_state.rs::user_jails_are_mapped_to_actionable_reasons",
-        "src/api/supervisor/account.rs::same_agent_identity_keeps_observed_state_but_changed_identity_clears_it",
-        "src/api/supervisor/account.rs::partial_stats_do_not_cross_agent_reconnects"
-      ]
-    },
-    {
-      "path": "src/connection/tests/mod.rs",
-      "status": "ported",
-      "reason": "Register ordering coverage in the stream module itself.",
-      "evidence": [
-        "src/stream.rs"
-      ],
-      "tests": [
-        "src/stream.rs::first_frame_precedes_later_writes_after_connect"
-      ]
-    },
-    {
-      "path": "src/connection/tests/pcap_stream_tests.rs",
-      "status": "ported",
-      "reason": "Check capture directory creation, file modes, limits and descriptor ownership.",
-      "evidence": [
-        "tests/capture_controls.rs"
-      ],
-      "behaviors": {
-        "L56": {
-          "reason": "open a nested path in a fresh temporary directory",
-          "test": "tests/capture_controls.rs::capture_append_overwrite_limits_and_stop_events_use_real_files"
-        },
-        "L68": {
-          "reason": "reopen the existing capture without truncation",
-          "test": "tests/capture_controls.rs::capture_append_overwrite_limits_and_stop_events_use_real_files"
-        },
-        "L84": {
-          "reason": "enforce a record-aligned byte ceiling",
-          "test": "tests/capture_controls.rs::capture_append_overwrite_limits_and_stop_events_use_real_files"
-        },
-        "L100": {
-          "reason": "exercise a write-only descriptor supplied by the caller",
-          "test": "tests/capture_controls.rs::capture_owned_descriptors_support_write_only_files_and_nonseekable_streams"
-        }
-      },
-      "tests": [
-        "tests/capture_controls.rs::capture_append_overwrite_limits_and_stop_events_use_real_files",
-        "tests/capture_controls.rs::capture_owned_descriptors_support_write_only_files_and_nonseekable_streams"
-      ]
-    },
-    {
-      "path": "src/connection/tests/socket_protector_tests.rs",
-      "status": "ported",
-      "reason": "Exercise the protector on each new socket independently of queued data.",
-      "evidence": [
-        "tests/api_connection.rs"
-      ],
-      "tests": [
-        "tests/api_connection.rs::offline_peer_update_switch_and_shutdown_use_protected_sockets"
-      ]
-    },
-    {
-      "path": "src/connection/tests/tcp_stream_tests.rs",
-      "status": "ported",
-      "reason": "Force blocked and short writes on the production queue with deterministic readiness.",
-      "evidence": [
-        "src/stream.rs"
-      ],
-      "behaviors": {
-        "L43": {
-          "reason": "release a blocked writer in small chunks and compare the complete byte sequence",
-          "test": "src/stream.rs::first_frame_precedes_later_writes_after_connect"
-        },
-        "L89": {
-          "reason": "queue multiple frames before readiness and verify first-frame ordering",
-          "test": "src/stream.rs::first_frame_precedes_later_writes_after_connect"
-        }
-      },
-      "tests": [
-        "src/stream.rs::first_frame_precedes_later_writes_after_connect"
-      ]
-    },
-    {
-      "path": "src/connection/tests/tun_apple_tests.rs",
-      "status": "not-applicable",
-      "reason": "The supported TUN implementations do not use Apple packet-family prefixes.",
-      "evidence": [
-        "src/platform.rs"
-      ],
-      "exclusion": "platform",
-      "behaviors": {
-        "L39": {
-          "reason": "no Apple utun family word is stripped by the supported adapters",
-          "exclusion": "platform"
-        },
-        "L56": {
-          "reason": "no Apple utun family word is added by the supported adapters",
-          "exclusion": "platform"
+        "L123": {
+          "reason": "Ordinary and pretty Rust Debug redact a populated IPv6 address, source port, ISP name and coordinates; country code and presence markers stay visible.",
+          "test": "src/api/agent_connection_info.rs::debug_redacts_present_isp_details"
+        },
+        "L154": {
+          "reason": "Default connection details display None for address, port, name and coordinates, so missing values are distinguishable from redacted ones.",
+          "test": "src/api/agent_connection_info.rs::debug_distinguishes_unset_isp_details"
         }
       }
     },
     {
-      "path": "src/connection/tests/util_tests.rs",
+      "path": "src/api/test_utils/test_config_parser.rs",
+      "status": "unresolved",
+      "evidence": [],
+      "reason": ""
+    },
+    {
+      "path": "src/api/tests/dummy_connection_tests.rs",
+      "status": "unresolved",
+      "evidence": [],
+      "reason": "Portal URL delivery (L850) and forwarding the selected canary to a detector (L866) need separate end-to-end tests through the native host contract."
+    },
+    {
+      "path": "src/api/tests/dummy_local_agent_tests.rs",
       "status": "ported",
-      "reason": "Pass the selected exit to Local Agent settings and leave selection unset otherwise.",
       "evidence": [
-        "src/api/agent_state.rs"
+        "src/api/supervisor/account_endpoint_tests.rs",
+        "src/api/agent_connection_info.rs"
+      ],
+      "reason": "The downstream Local Agent notice test exercises the changed expectation that a reported endpoint exposes both address and port on connected state. It uses the real downstream account-state handler rather than an upstream pvpnclient fixture; default portal configuration is tracked separately.",
+      "tests": [
+        "src/api/supervisor/account_endpoint_tests.rs::connected_state_splits_remote_real_without_changing_original_address"
+      ]
+    },
+    {
+      "path": "src/api/tests/real_connection_tests.rs",
+      "status": "unresolved",
+      "evidence": [],
+      "reason": ""
+    },
+    {
+      "path": "src/api/tests/test_helpers.rs",
+      "status": "unresolved",
+      "evidence": [],
+      "reason": ""
+    },
+    {
+      "path": "src/api/tests/unix_connection_tests.rs",
+      "status": "unresolved",
+      "evidence": [],
+      "reason": ""
+    },
+    {
+      "path": "src/api/type_conversions.rs",
+      "status": "unresolved",
+      "evidence": [],
+      "reason": ""
+    },
+    {
+      "path": "src/connection/local_agent_handler.rs",
+      "status": "ported",
+      "evidence": [
+        "src/api/agent_state.rs",
+        "src/api/agent_connection_info.rs",
+        "src/api/supervisor/account_endpoint_tests.rs"
+      ],
+      "reason": "AgentState still propagates the server's original InfoRemoteReal value and the resulting connected record parses it on demand, avoiding duplicate stored state or logging malformed input.",
+      "tests": [
+        "src/api/supervisor/account_endpoint_tests.rs::connected_state_splits_remote_real_without_changing_original_address"
+      ]
+    },
+    {
+      "path": "src/connection/pvpn_connection.rs",
+      "status": "unresolved",
+      "evidence": [],
+      "reason": ""
+    },
+    {
+      "path": "src/connection/tests/local_agent_handler_tests.rs",
+      "status": "ported",
+      "evidence": [
+        "src/api/supervisor/account.rs",
+        "src/api/supervisor/account_endpoint_tests.rs"
+      ],
+      "reason": "A test drives the replacement account supervisor's Local Agent notices and asserts the resulting public connected state.",
+      "tests": [
+        "src/api/supervisor/account_endpoint_tests.rs::connected_state_splits_remote_real_without_changing_original_address"
       ],
       "behaviors": {
-        "L101": {
-          "reason": "compare explicit and absent labels on the generated agent request",
-          "test": "src/api/agent_state.rs::selected_exit_reaches_agent_settings"
+        "L250": {
+          "reason": "Successive server values split IPv4 and bracketed IPv6 endpoints, preserve bare IPv4 and IPv6 with no port, and clear the typed result on malformed or missing updates.",
+          "test": "src/api/supervisor/account_endpoint_tests.rs::connected_state_splits_remote_real_without_changing_original_address"
         }
-      },
-      "tests": [
-        "src/api/agent_state.rs::selected_exit_reaches_agent_settings"
-      ]
-    },
-    {
-      "path": "src/connection/time.rs",
-      "status": "ported",
-      "reason": "Use a wall clock function for jobs and leave packet timing monotonic.",
-      "evidence": [
-        "src/api/cert_refresh.rs"
-      ],
-      "tests": [
-        "src/api/cert_refresh.rs::scheduled_work_checks_policy_activity_and_persisted_time"
-      ]
-    },
-    {
-      "path": "src/connection/windows/streams.rs",
-      "status": "ported",
-      "reason": "The Windows transport also retains startup data in the shared frame queue.",
-      "evidence": [
-        "src/stream.rs"
-      ],
-      "tests": [
-        "src/stream.rs::first_frame_precedes_later_writes_after_connect"
-      ]
-    },
-    {
-      "path": "src/connection/windows/tcp.rs",
-      "status": "already-covered",
-      "reason": "Windows writability is gated by socket readiness before draining the queue.",
-      "evidence": [
-        "src/network/socket.rs"
-      ],
-      "tests": [
-        "src/stream.rs::short_writes_and_backpressure_preserve_exact_frame"
-      ]
-    },
-    {
-      "path": "src/coordination/file.rs",
-      "status": "ported",
-      "reason": "Use OS file locks with read-only fallback and stable lock names.",
-      "evidence": [
-        "src/api/coordination.rs"
-      ],
-      "tests": [
-        "src/api/coordination.rs::account_paths_and_leases_are_independent"
-      ]
-    },
-    {
-      "path": "src/coordination/guard.rs",
-      "status": "ported",
-      "reason": "Separate activity markers from exclusive writer leases.",
-      "evidence": [
-        "src/api/coordination.rs"
-      ],
-      "tests": [
-        "src/api/coordination.rs::pending_writer_yields_to_connection_and_stop"
-      ]
-    },
-    {
-      "path": "src/coordination/mod.rs",
-      "status": "ported",
-      "reason": "Share file-backed coordination between the manager and supervisor.",
-      "evidence": [
-        "src/api/coordination.rs"
-      ],
-      "tests": [
-        "src/api/cert_refresh.rs::scheduled_work_checks_policy_activity_and_persisted_time"
-      ]
-    },
-    {
-      "path": "src/coordination/tests.rs",
-      "status": "ported",
-      "reason": "Test exclusion, process death, backend errors and independent accounts.",
-      "evidence": [
-        "src/api/coordination.rs"
-      ],
-      "behaviors": {
-        "L71": {
-          "reason": "Contract under test in account_paths_and_leases_are_independent: a lock file that is read only for this process still locks.",
-          "test": "src/api/coordination.rs::account_paths_and_leases_are_independent"
-        },
-        "L91": {
-          "reason": "Contract under test in account_paths_and_leases_are_independent: a refresh starts when nothing else runs.",
-          "test": "src/api/coordination.rs::account_paths_and_leases_are_independent"
-        },
-        "L98": {
-          "reason": "Contract under test in scheduled_work_checks_policy_activity_and_persisted_time: a refresh is skipped while a connection is active.",
-          "test": "src/api/cert_refresh.rs::scheduled_work_checks_policy_activity_and_persisted_time"
-        },
-        "L105": {
-          "reason": "Contract under test in scheduled_work_checks_policy_activity_and_persisted_time: a refresh can start again once the connection is gone.",
-          "test": "src/api/cert_refresh.rs::scheduled_work_checks_policy_activity_and_persisted_time"
-        },
-        "L112": {
-          "reason": "Contract under test in pending_writer_yields_to_connection_and_stop: a running refresh sees a connection that starts.",
-          "test": "src/api/coordination.rs::pending_writer_yields_to_connection_and_stop"
-        },
-        "L125": {
-          "reason": "Contract under test in pending_writer_yields_to_connection_and_stop: starting a connection does not wait for the refresh.",
-          "test": "src/api/coordination.rs::pending_writer_yields_to_connection_and_stop"
-        },
-        "L134": {
-          "reason": "Use real lock contention to cover the component transitions of a connection starts once the previous one of the user ends. Exact thread interleaving remains scheduler dependent.",
-          "test": "src/api/coordination.rs::pending_writer_yields_to_connection_and_stop"
-        },
-        "L149": {
-          "reason": "Contract under test in connection_wait_is_bounded_even_if_the_writer_stalls: a second connection of the user goes ahead uncoordinated.",
-          "test": "src/api/coordination.rs::connection_wait_is_bounded_even_if_the_writer_stalls"
-        },
-        "L162": {
-          "reason": "Contract under test in pending_writer_yields_to_connection_and_stop: waiting for idle returns at once without a refresh.",
-          "test": "src/api/coordination.rs::pending_writer_yields_to_connection_and_stop"
-        },
-        "L171": {
-          "reason": "Contract under test in pending_writer_yields_to_connection_and_stop: waiting for idle returns once the refresh is dropped.",
-          "test": "src/api/coordination.rs::pending_writer_yields_to_connection_and_stop"
-        },
-        "L183": {
-          "reason": "Contract under test in connection_wait_is_bounded_even_if_the_writer_stalls: a connection stops waiting for a refresh that does not stop.",
-          "test": "src/api/coordination.rs::connection_wait_is_bounded_even_if_the_writer_stalls"
-        },
-        "L194": {
-          "reason": "Contract under test in supervisor_respects_account_activity_and_interrupts_queued_work: a connection stops waiting when told to.",
-          "test": "src/api/supervisor.rs::supervisor_respects_account_activity_and_interrupts_queued_work"
-        },
-        "L212": {
-          "reason": "Contract under test in queued_refresh_rechecks_the_committed_cache_and_clock: a refresh waits for the one before it.",
-          "test": "src/api/cert_refresh.rs::queued_refresh_rechecks_the_committed_cache_and_clock"
-        },
-        "L231": {
-          "reason": "Contract under test in pending_writer_yields_to_connection_and_stop: a refresh gives up waiting for one that does not end.",
-          "test": "src/api/coordination.rs::pending_writer_yields_to_connection_and_stop"
-        },
-        "L239": {
-          "reason": "Use real lock contention to cover the component transitions of a waiting refresh is skipped when a connection starts. Exact thread interleaving remains scheduler dependent.",
-          "test": "src/api/cert_refresh.rs::scheduled_work_checks_policy_activity_and_persisted_time"
-        },
-        "L271": {
-          "reason": "Use real lock contention to cover the component transitions of a waiting refresh does not look for connections. Exact thread interleaving remains scheduler dependent.",
-          "test": "src/api/cert_refresh.rs::queued_refresh_rechecks_the_committed_cache_and_clock"
-        },
-        "L279": {
-          "reason": "Contract under test in account_paths_and_leases_are_independent: users do not affect each other.",
-          "test": "src/api/coordination.rs::account_paths_and_leases_are_independent"
-        },
-        "L288": {
-          "reason": "Contract under test in account_paths_and_leases_are_independent: the files do not reveal the user.",
-          "test": "src/api/coordination.rs::account_paths_and_leases_are_independent"
-        },
-        "L297": {
-          "reason": "Contract under test in account_paths_and_leases_are_independent: lock names are stable.",
-          "test": "src/api/coordination.rs::account_paths_and_leases_are_independent"
-        },
-        "L305": {
-          "reason": "Contract under test in connection_wait_is_bounded_even_if_the_writer_stalls: a connection without a usable directory is not coordinated.",
-          "test": "src/api/coordination.rs::connection_wait_is_bounded_even_if_the_writer_stalls"
-        },
-        "L322": {
-          "reason": "Contract under test in lock_errors_postpone_jobs_without_preventing_connections: a backend failure when looking for a connection is reported.",
-          "test": "src/api/cert_refresh.rs::lock_errors_postpone_jobs_without_preventing_connections"
-        },
-        "L329": {
-          "reason": "Contract under test in connection_wait_is_bounded_even_if_the_writer_stalls: a connection does not wait when the backend fails.",
-          "test": "src/api/coordination.rs::connection_wait_is_bounded_even_if_the_writer_stalls"
-        },
-        "L353": {
-          "reason": "Contract under test in process_exit_releases_activity_without_unlinking: child process holding a connection.",
-          "test": "src/api/coordination.rs::process_exit_releases_activity_without_unlinking"
-        },
-        "L363": {
-          "reason": "Contract under test in process_exit_releases_activity_without_unlinking: a connection in another process is seen and released when it dies.",
-          "test": "src/api/coordination.rs::process_exit_releases_activity_without_unlinking"
-        }
-      },
-      "tests": [
-        "src/api/coordination.rs::account_paths_and_leases_are_independent",
-        "src/api/cert_refresh.rs::scheduled_work_checks_policy_activity_and_persisted_time",
-        "src/api/coordination.rs::pending_writer_yields_to_connection_and_stop",
-        "src/api/coordination.rs::connection_wait_is_bounded_even_if_the_writer_stalls",
-        "src/api/supervisor.rs::supervisor_respects_account_activity_and_interrupts_queued_work",
-        "src/api/cert_refresh.rs::queued_refresh_rechecks_the_committed_cache_and_clock",
-        "src/api/cert_refresh.rs::lock_errors_postpone_jobs_without_preventing_connections",
-        "src/api/coordination.rs::process_exit_releases_activity_without_unlinking"
-      ]
+      }
     },
     {
       "path": "src/example/sample.rs",
       "status": "not-applicable",
-      "reason": "The upstream executable sample is absent from this library distribution.",
       "evidence": [
-        "src/api/test_utils/test_config_parser.rs"
+        "src/main.rs",
+        "docs/deployment.md"
       ],
-      "exclusion": "sample"
-    },
-    {
-      "path": "src/lib.rs",
-      "status": "ported",
-      "reason": "Expose coordination through the API module independently of the account feature.",
-      "evidence": [
-        "src/api/coordination.rs"
-      ],
-      "tests": [
-        "src/api/coordination.rs::account_paths_and_leases_are_independent"
-      ]
-    },
-    {
-      "path": "src/utils/hash.rs",
-      "status": "ported",
-      "reason": "Hash user names with SHA-256 for deterministic private file names.",
-      "evidence": [
-        "src/api/coordination.rs"
-      ],
-      "behaviors": {
-        "L36": {
-          "reason": "Contract under test in account_paths_and_leases_are_independent: the hash is stable.",
-          "test": "src/api/coordination.rs::account_paths_and_leases_are_independent"
-        }
-      },
-      "tests": [
-        "src/api/coordination.rs::account_paths_and_leases_are_independent"
-      ]
-    },
-    {
-      "path": "src/utils/mod.rs",
-      "status": "ported",
-      "reason": "Keep the digest implementation next to the lease paths, with no new utility namespace.",
-      "evidence": [
-        "src/api/coordination.rs"
-      ],
-      "tests": [
-        "src/api/coordination.rs::account_paths_and_leases_are_independent"
-      ]
-    },
-    {
-      "path": "src/utils/muon_os.rs",
-      "status": "ported",
-      "reason": "Replace cookies by name even when the API changes case.",
-      "evidence": [
-        "src/api/account_material.rs"
-      ],
-      "behaviors": {
-        "L184": {
-          "reason": "replace all case variants with the rotated cookie",
-          "test": "src/api/account_material.rs::rotated_cookie_replaces_all_case_variants"
-        }
-      },
-      "tests": [
-        "src/api/account_material.rs::rotated_cookie_replaces_all_case_variants"
-      ]
-    },
-    {
-      "path": "src/utils/time.rs",
-      "status": "ported",
-      "reason": "Provide an injectable epoch clock directly on the manager.",
-      "evidence": [
-        "src/api/cert_refresh.rs"
-      ],
-      "tests": [
-        "src/api/cert_refresh.rs::scheduled_work_checks_policy_activity_and_persisted_time"
-      ]
-    },
-    {
-      "path": "vpn-core-android/gradle/libs.versions.toml",
-      "status": "ported",
-      "reason": "Pin WorkManager directly in the single Android module.",
-      "evidence": [
-        "android/build.gradle.kts"
-      ]
+      "exclusion": "sample",
+      "reason": "Choosing a desktop default canary, configuring a sample DNS resolver at startup and printing a login message are sample application policies. The downstream CLI is a descriptor-based tunnel runner without the managed application lifecycle."
     },
     {
       "path": "vpn-core-android/sample-app/src/main/java/me/proton/vpn/core/sample_app/data/VpnConfig.kt",
       "status": "not-applicable",
-      "reason": "The sample application configuration model is outside the shipped AAR.",
       "evidence": [
-        "android/build.gradle.kts"
+        "android/settings.gradle.kts",
+        "android/src/main/java/io/github/rikirsti/protunnext/android/Configuration.kt"
       ],
-      "exclusion": "sample"
-    },
-    {
-      "path": "vpn-core-android/sample-app/src/main/java/me/proton/vpn/core/sample_app/di/AppModule.kt",
-      "status": "not-applicable",
-      "reason": "No application dependency injection graph is built by the library.",
-      "evidence": [
-        "android/build.gradle.kts"
-      ],
-      "exclusion": "sample"
-    },
-    {
-      "path": "vpn-core-android/sample-app/src/main/java/me/proton/vpn/core/sample_app/ui/MainScreen.kt",
-      "status": "not-applicable",
-      "reason": "The Android artifact has no sample screen or UI dependency.",
-      "evidence": [
-        "android/build.gradle.kts"
-      ],
-      "exclusion": "sample"
+      "exclusion": "sample",
+      "reason": "Hardcoding Firefox in a demo app's persisted settings is a sample policy; the downstream library accepts caller-supplied configuration and does not own application defaults."
     },
     {
       "path": "vpn-core-android/sample-app/src/main/java/me/proton/vpn/core/sample_app/ui/MainViewModel.kt",
       "status": "not-applicable",
-      "reason": "Sample view model scheduling controls belong to the embedding application.",
       "evidence": [
-        "android/build.gradle.kts"
+        "android/src/main/java/io/github/rikirsti/protunnext/android/ConnectionManager.kt",
+        "docs/deployment.md"
       ],
-      "exclusion": "sample"
-    },
-    {
-      "path": "vpn-core-android/vpn-core/build.gradle.kts",
-      "status": "ported",
-      "reason": "Expose WorkManager types used by the public Android refresh options.",
-      "evidence": [
-        "android/build.gradle.kts"
-      ]
-    },
-    {
-      "path": "vpn-core-android/vpn-core/consumer-rules.pro",
-      "status": "ported",
-      "reason": "Retain the worker class name for persisted background tasks.",
-      "evidence": [
-        "android/consumer-rules.pro"
-      ]
-    },
-    {
-      "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/ProtonVpnConnectionManagerImpl.kt",
-      "status": "ported",
-      "reason": "Route authorization decisions to the bound service using request IDs.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/ConnectionManager.kt"
-      ],
-      "tests": [
-        "src/api/supervisor/services.rs::forwards_peer_and_honors_allow_and_deny"
-      ]
-    },
-    {
-      "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/api/CertificateRefresh.kt",
-      "status": "ported",
-      "reason": "Expose refresh policy, background work and a selector request flow.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/Renewals.kt"
-      ],
-      "tests": [
-        "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::manualAndWorkerResultsDriveOneQueue"
-      ]
+      "exclusion": "sample",
+      "reason": "Displaying a captive-portal message in a demo view model is application UI policy; the downstream Android library publishes events for consuming apps to display."
     },
     {
       "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/api/Events.kt",
-      "status": "ported",
-      "reason": "Forward generated authorization events directly to Android consumers.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/ConnectionManager.kt"
-      ],
-      "tests": [
-        "src/api/supervisor/services.rs::forwards_peer_and_honors_allow_and_deny"
-      ]
+      "status": "unresolved",
+      "evidence": [],
+      "reason": ""
     },
     {
       "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/api/ProtonVpnConnectionManager.kt",
+      "status": "unresolved",
+      "evidence": [],
+      "reason": ""
+    },
+    {
+      "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/api/State.kt",
       "status": "ported",
-      "reason": "Publish the decision and resolver operations on the Android manager.",
       "evidence": [
+        "src/api/agent_connection_info.rs",
+        "src/api/types.rs",
         "android/src/main/java/io/github/rikirsti/protunnext/android/ConnectionManager.kt"
       ],
+      "reason": "Android publishes the generated connected-state record directly. Its generated userIspEndpoint() exposes the typed IP and optional port while preserving the existing userIspIp string and record constructor.",
       "tests": [
-        "src/api/supervisor/services.rs::dns_is_connection_scoped"
-      ]
-    },
-    {
-      "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/api/ProtonVpnCore.kt",
-      "status": "ported",
-      "reason": "Construct the optional manager and expose coordinated logout cleanup.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/ProtunNextCore.kt"
-      ],
-      "tests": [
-        "src/api/cert_refresh.rs::logout_and_waiting_jobs_serialize_before_cache_access"
-      ]
-    },
-    {
-      "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/internal/CertificateManagerImpl.kt",
-      "status": "ported",
-      "reason": "Prefer an active connection and map typed results to scheduling actions.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/Renewals.kt"
-      ],
-      "tests": [
-        "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::manualAndWorkerResultsDriveOneQueue"
-      ]
-    },
-    {
-      "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/internal/CertificateRefreshScheduler.kt",
-      "status": "ported",
-      "reason": "Calculate bounded delays and enqueue unique per-user jobs.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/Renewals.kt"
-      ],
-      "tests": [
-        "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::delayIsMonotoneAndNeverWraps"
-      ]
-    },
-    {
-      "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/internal/DependencyContainer.kt",
-      "status": "ported",
-      "reason": "Share the cache, coordinator and active connection registry between worker and service.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/ProtunNextCore.kt"
-      ],
-      "tests": [
-        "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::manualAndWorkerResultsDriveOneQueue"
+        "src/api/supervisor/account_endpoint_tests.rs::connected_state_splits_remote_real_without_changing_original_address"
       ]
     },
     {
       "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/internal/UniffiTypeConversions.kt",
-      "status": "ported",
-      "reason": "Consume generated variants directly without logging their values or class names.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/Renewals.kt"
-      ],
-      "tests": [
-        "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::manualAndWorkerResultsDriveOneQueue"
-      ]
+      "status": "unresolved",
+      "evidence": [],
+      "reason": "The generated state record now exposes the ISP endpoint directly. Canary selection and portal URL delivery still need the native host contract and Android coverage."
     },
     {
       "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/service/ConnectionManager.kt",
-      "status": "ported",
-      "reason": "Unregister the native connection and schedule after shutdown.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/ProtunVpnService.kt"
-      ],
-      "tests": [
-        "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::restartPreservesRetriesAndDisconnectReplacesThem"
-      ]
-    },
-    {
-      "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/service/ProTunVpnService.kt",
-      "status": "ported",
-      "reason": "Bind the user coordination record to service startup and clear it on disconnect.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/ProtunVpnService.kt"
-      ],
-      "tests": [
-        "android/src/test/java/io/github/rikirsti/protunnext/android/ConfigurationTest.kt::accountBoundaryAndEnvironmentChangesForceNewNativeSession"
-      ]
-    },
-    {
-      "path": "vpn-core-android/vpn-core/src/test/java/me/proton/vpn/core/internal/CertificateManagerImplTest.kt",
-      "status": "ported",
-      "reason": "Check scheduling, retry retention and delay conversion across generated result combinations.",
-      "evidence": [
-        "android/src/main/java/io/github/rikirsti/protunnext/android/Renewals.kt"
-      ],
-      "behaviors": {
-        "L102": {
-          "reason": "Contract under test in activeAccountAloneReceivesCommands: a selector goes to the active connection of the user.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::activeAccountAloneReceivesCommands"
-        },
-        "L113": {
-          "reason": "Contract under test in manualAndWorkerResultsDriveOneQueue: without a connection of the user a selector refreshes and schedules the next refresh.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::manualAndWorkerResultsDriveOneQueue"
-        },
-        "L124": {
-          "reason": "Contract under test in manualAndWorkerResultsDriveOneQueue: a selector the API rejects asks for no new one and keeps the queued job.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::manualAndWorkerResultsDriveOneQueue"
-        },
-        "L135": {
-          "reason": "Contract under test in activeAccountAloneReceivesCommands: a forced refresh goes to the active connection of the user.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::activeAccountAloneReceivesCommands"
-        },
-        "L144": {
-          "reason": "Contract under test in manualAndWorkerResultsDriveOneQueue: a forced refresh without a session asks for a selector.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::manualAndWorkerResultsDriveOneQueue"
-        },
-        "L153": {
-          "reason": "Contract under test in manualAndWorkerResultsDriveOneQueue: a scheduled refresh that is not due is queued again for its time.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::manualAndWorkerResultsDriveOneQueue"
-        },
-        "L163": {
-          "reason": "Contract under test in manualAndWorkerResultsDriveOneQueue: refreshes outside of the job replace the queued job.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::manualAndWorkerResultsDriveOneQueue"
-        },
-        "L171": {
-          "reason": "Contract under test in delayIsMonotoneAndNeverWraps: a time too far to count in milliseconds is not taken for now.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::delayIsMonotoneAndNeverWraps"
-        },
-        "L176": {
-          "reason": "Contract under test in manualAndWorkerResultsDriveOneQueue: a failed scheduled refresh is queued for the retry protun gives.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::manualAndWorkerResultsDriveOneQueue"
-        },
-        "L186": {
-          "reason": "Contract under test in manualAndWorkerResultsDriveOneQueue: a failed selector with no retry keeps the queued job.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::manualAndWorkerResultsDriveOneQueue"
-        },
-        "L197": {
-          "reason": "Contract under test in manualAndWorkerResultsDriveOneQueue: a scheduled refresh without a session asks for a selector and queues nothing.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::manualAndWorkerResultsDriveOneQueue"
-        },
-        "L207": {
-          "reason": "Contract under test in activeAccountAloneReceivesCommands: a refresh a connection took over leaves the job to the end of the connection.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::activeAccountAloneReceivesCommands"
-        },
-        "L217": {
-          "reason": "Contract under test in restartPreservesRetriesAndDisconnectReplacesThem: the end of a connection reschedules.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::restartPreservesRetriesAndDisconnectReplacesThem"
-        },
-        "L226": {
-          "reason": "Contract under test in restartPreservesRetriesAndDisconnectReplacesThem: the end of a connection cancels the job when the policy says no, e g after a logout.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::restartPreservesRetriesAndDisconnectReplacesThem"
-        },
-        "L236": {
-          "reason": "Restart preserves a queued retry for the same account.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::restartPreservesRetriesAndDisconnectReplacesThem"
-        },
-        "L248": {
-          "reason": "Contract under test in restartPreservesRetriesAndDisconnectReplacesThem: rescheduling when the policy says no queues nothing.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::restartPreservesRetriesAndDisconnectReplacesThem"
-        },
-        "L257": {
-          "reason": "Contract under test in restartPreservesRetriesAndDisconnectReplacesThem: rescheduling keeps a retry that waits.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::restartPreservesRetriesAndDisconnectReplacesThem"
-        },
-        "L267": {
-          "reason": "Contract under test in manualAndWorkerResultsDriveOneQueue: a job the policy stops queues nothing.",
-          "test": "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::manualAndWorkerResultsDriveOneQueue"
-        },
-        "L276": {
-          "reason": "Contract under test in logout_and_waiting_jobs_serialize_before_cache_access: a forgotten user has no job, and their cache is cleared through protun.",
-          "test": "src/api/cert_refresh.rs::logout_and_waiting_jobs_serialize_before_cache_access"
-        },
-        "L286": {
-          "reason": "Renewal outcomes drive strongly typed actions without logging class names or request details.",
-          "exclusion": "engine"
-        }
-      },
-      "tests": [
-        "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::activeAccountAloneReceivesCommands",
-        "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::manualAndWorkerResultsDriveOneQueue",
-        "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::delayIsMonotoneAndNeverWraps",
-        "android/src/test/java/io/github/rikirsti/protunnext/android/RenewalTest.kt::restartPreservesRetriesAndDisconnectReplacesThem",
-        "src/api/cert_refresh.rs::logout_and_waiting_jobs_serialize_before_cache_access"
-      ]
+      "status": "unresolved",
+      "evidence": [],
+      "reason": ""
     }
   ]
 }

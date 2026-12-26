@@ -148,6 +148,10 @@ impl Account {
 }
 
 #[cfg(test)]
+#[path = "account_endpoint_tests.rs"]
+mod endpoint_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
