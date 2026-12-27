@@ -48,7 +48,7 @@ jobs:
       - run: cargo fmt --package protun-next --check
       - shell: bash
         run: |
-          cargo test --locked --all-targets --all-features 2>&1 | tee "$RUNNER_TEMP/cargo.log"
+          cargo test --color never --locked --all-targets --all-features 2>&1 | tee "$RUNNER_TEMP/cargo.log"
         env:
           # Keep the capture lifecycle deadline independent of hosted disk fsync latency.
           PROTUNNEXT_CAPTURE_TEST_TMPDIR: ${{ runner.os == 'Linux' && '/dev/shm' || '' }}
