@@ -139,14 +139,7 @@ pub fn run_udp(
     bind_device: &str,
     stop: &AtomicBool,
 ) -> Result<Counters> {
-    run_transport(
-        Some(tun_fd),
-        config,
-        bind_device,
-        Transport::Udp,
-        stop,
-        None,
-    )
+    run_transport_fd(tun_fd, config, bind_device, Transport::Udp, stop)
 }
 /// Run a chosen transport with the platform's production packet policy.
 pub fn run_transport_fd(
@@ -156,7 +149,8 @@ pub fn run_transport_fd(
     transport: Transport,
     stop: &AtomicBool,
 ) -> Result<Counters> {
-    run_transport(Some(tun_fd), config, bind_device, transport, stop, None)
+    let tun_file = duplicate_nonblocking(tun_fd)?;
+    run_owned(Some(tun_file), config, bind_device, transport, stop, None)
 }
 pub fn run_tcp(
     tun_fd: i32,
@@ -164,14 +158,7 @@ pub fn run_tcp(
     bind_device: &str,
     stop: &AtomicBool,
 ) -> Result<Counters> {
-    run_transport(
-        Some(tun_fd),
-        config,
-        bind_device,
-        Transport::Tcp,
-        stop,
-        None,
-    )
+    run_transport_fd(tun_fd, config, bind_device, Transport::Tcp, stop)
 }
 /// Explicit TLS policy supplied by the caller, separate from Proton Stealth.
 pub fn run_tls(
@@ -181,14 +168,8 @@ pub fn run_tls(
     connection: crate::tls::ClientConnection,
     stop: &AtomicBool,
 ) -> Result<Counters> {
-    run_transport(
-        Some(tun_fd),
-        config,
-        bind_device,
-        Transport::Tls(Box::new(connection)),
-        stop,
-        None,
-    )
+    let transport = Transport::Tls(Box::new(connection));
+    run_transport_fd(tun_fd, config, bind_device, transport, stop)
 }
 /// Outer certificate identity is not checked; the configured inner WG peer key
 /// authenticates all IP packets. Never forwards bare TLS plaintext to TUN.
@@ -199,31 +180,8 @@ pub fn run_stealth(
     sni: &crate::stealth::SniStrategy,
     stop: &AtomicBool,
 ) -> Result<Counters> {
-    run_transport(
-        Some(tun_fd),
-        config,
-        bind_device,
-        Transport::Stealth(sni.clone()),
-        stop,
-        None,
-    )
-}
-pub(crate) fn run_transport(
-    tun_fd: Option<i32>,
-    config: &WireguardConfig,
-    bind_device: &str,
-    transport: Transport,
-    stop: &AtomicBool,
-    observer: Option<&crate::connection::Observer>,
-) -> Result<Counters> {
-    run_owned(
-        tun_fd.map(duplicate_nonblocking).transpose()?,
-        config,
-        bind_device,
-        transport,
-        stop,
-        observer,
-    )
+    let transport = Transport::Stealth(sni.clone());
+    run_transport_fd(tun_fd, config, bind_device, transport, stop)
 }
 pub(crate) fn run_owned(
     tun_file: Option<File>,
