@@ -57,6 +57,25 @@ class Autocomplete(unittest.TestCase):
             finish.pr_verification()
             api.assert_called_with("actions/runs/42/rerun-failed-jobs", {}, "POST")
 
+    def test_unassigned_retries_use_current_attempt_and_stop_after_three(self):
+        run = dict(path=".github/workflows/ci.yml", conclusion="failure", run_attempt=3)
+        page = dict(total_count=1, jobs=[dict(conclusion="cancelled", runner_id=0, steps=[])])
+        with patch.object(finish, "api", return_value=page) as api:
+            self.assertTrue(finish.unassigned_checks(9, run))
+            api.assert_called_once_with("actions/runs/9/attempts/3/jobs?per_page=100")
+            self.assertFalse(finish.unassigned_checks(9, dict(run, run_attempt=4)))
+            self.assertFalse(finish.unassigned_checks(9, dict(run, conclusion="cancelled")))
+
+    def test_dependency_queue_requires_existing_bot_admission(self):
+        repo = dict(full_name="example/library")
+        pr = dict(state="open", draft=False, user=dict(id=49699333), base=dict(ref="main", repo=repo),
+                  head=dict(ref="dependabot/github_actions/actions-123", repo=repo),
+                  auto_merge=dict(enabled_by=dict(id=41898282), merge_method="squash"))
+        self.assertTrue(finish.queued_dependency(pr, repo["full_name"]))
+        for change in (dict(auto_merge=None), dict(user=dict(id=1)), dict(draft=True),
+                       dict(head=dict(pr["head"], repo=None)), dict(head=dict(pr["head"], ref="main"))):
+            self.assertFalse(finish.queued_dependency(dict(pr, **change), repo["full_name"]))
+
     def test_resume_only_new_progress_on_first_attempt_with_bounded_depth(self):
         base, head = "a" * 40, "b" * 40
         env = {"GITHUB_SHA": base, "PUBLISHED_HEAD": head, "GITHUB_RUN_ATTEMPT": "1",
@@ -132,14 +151,14 @@ class Autocomplete(unittest.TestCase):
         with patch.object(finish, "api", return_value=run):
             finish.wait_for_runs([1], "main", sha)
 
-    def test_retry_unassigned_checks_once_and_wait_for_new_attempt(self):
+    def test_retry_unassigned_checks_and_wait_for_new_attempt(self):
         run = dict(head_sha="a" * 40, head_branch="main", event="workflow_dispatch",
                    path=".github/workflows/ci.yml", status="completed", conclusion="failure", run_attempt=1)
         job = dict(conclusion="cancelled", runner_id=0, steps=[])
         page = dict(total_count=1, jobs=[job])
         for result in ("success", "failure"):
             final = dict(run, run_attempt=2, conclusion=result)
-            with (patch.object(finish, "api", side_effect=[run, page, None, run, final]) as api,
+            with (patch.object(finish, "api", side_effect=[run, page, None, run, final, dict(total_count=1, jobs=[dict(job, runner_id=1)])]) as api,
                   patch.object(finish.time, "sleep")):
                 if result == "success":
                     finish.wait_for_runs([123], "main", run["head_sha"])
@@ -147,7 +166,7 @@ class Autocomplete(unittest.TestCase):
                     with self.assertRaises(finish.WorkflowFailed):
                         finish.wait_for_runs([123], "main", run["head_sha"])
                 self.assertEqual(api.call_args_list[2].args, ("actions/runs/123/rerun-failed-jobs", {}, "POST"))
-                self.assertEqual(api.call_count, 5)
+                self.assertEqual(api.call_count, 5 if result == "success" else 6)
         with patch.object(finish, "api", return_value=page) as api:
             self.assertFalse(finish.unassigned_checks(123, dict(run, path=".github/workflows/release.yml")))
             api.assert_not_called()

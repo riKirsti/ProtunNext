@@ -93,6 +93,14 @@ class BehaviorTests(unittest.TestCase):
             self.assertEqual(result, [[0, "ok"]])
             self.assertEqual(audit.call_args.args[3], [row])
 
+    def test_colored_cargo_headers_keep_target_identity(self):
+        lines = ["\x1b[1m\x1b[92m     Running\x1b[0m unittests src/lib.rs (target/lib)",
+                 "test api::tests::one ... ok",
+                 "\x1b[92m Running\x1b[0m tests\\probe.rs (target/probe.exe)",
+                 "test two ... \x1b[32mok\x1b[0m", "test three ... ignored"]
+        self.assertEqual(list(execution.rust_passes(lines)),
+                         [["src/lib.rs", "api::tests::one"], ["tests/probe.rs", "two"]])
+
     def test_ignored_and_wrong_targets_do_not_count(self):
         passed = list(execution.rust_passes([" Running unittests src/lib.rs (target/lib)",
                                              "test api::tests::one ... ok", "test api::tests::two ... ignored",

@@ -11,6 +11,8 @@ from upstream_coverage import read_record
 def rust_passes(lines):
     target = ""
     for line in lines:
+        # Cargo can force SGR colors even when stdout is piped through tee.
+        line = re.sub(r"\x1b\[[0-9;]*m", "", line)
         start = re.match(r"\s*Running (?:unittests )?(\S+\.rs) \(", line)
         if start:
             target = start[1].replace("\\", "/")
@@ -61,6 +63,8 @@ def main(mode, folder):
         results = list(android_passes(Path("android/build/test-results/testDebugUnitTest").glob("TEST-*.xml")))
     else:
         results = list(rust_passes((root / "cargo.log").read_text(encoding="utf-8").splitlines()))
+    if not results:
+        raise ValueError(f"No passing test identities collected on {mode}")
     (root / (mode + ".json")).write_text(json.dumps(results))
 
 

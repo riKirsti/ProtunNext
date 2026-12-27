@@ -1,4 +1,4 @@
-"""Refresh yanked crates in a fresh Cargo registry without building dependency code."""
+"""Summarize advisories and resolve targeted Cargo updates without building dependencies."""
 import importlib.util
 import json
 import os
@@ -37,11 +37,83 @@ def scan():
     return yanked(lock, home / "registry/index")
 
 
+def findings(reports):
+    by_id = {}
+    for owner, report in reports.items():
+        vulnerabilities = report["vulnerabilities"]
+        rows = vulnerabilities["list"]
+        if len(rows) != vulnerabilities["count"]:
+            raise ValueError("Incomplete Cargo audit report")
+        for row in rows:
+            package = row["package"]
+            key = row["advisory"]["id"]
+            if not re.fullmatch(r"RUSTSEC-[0-9]{4}-[0-9]+", key):
+                raise ValueError("Unexpected advisory identifier")
+            affected = f"{owner} {package['name']}@{package['version']}"
+            by_id.setdefault(key, set()).add(affected)
+    return by_id
+
+
+def audit():
+    reports = {}
+    temp = Path(os.environ["RUNNER_TEMP"])
+    failed = False
+    for name, lock in (("core", Path("Cargo.lock")), ("protun-openwrt", temp / "protun-openwrt.lock"),
+                       ("tailscale-rs", temp / "tailscale-rs.lock")):
+        command = ["cargo", "audit", "--json", "-f", str(lock)]
+        if reports:
+            command.append("--no-fetch")
+        result = subprocess.run(command, stdout=subprocess.PIPE, timeout=180)
+        if result.returncode not in (0, 1):
+            raise RuntimeError(f"Audit unavailable for {name}")
+        failed |= result.returncode != 0
+        reports[name] = json.loads(result.stdout)
+    issues = findings(reports)
+    (temp / "advisories.json").write_text(json.dumps(reports))
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+        print(f"### {len(issues)} distinct RustSec advisories", file=out)
+        for key, affected in sorted(issues.items()):
+            print(f"- [{key}](https://rustsec.org/advisories/{key}.html) " +
+                  ", ".join(sorted(affected)), file=out)
+    if issues or failed:
+        raise SystemExit(1)
+
+
+def audit_core(offline=False):
+    command = ["cargo", "audit", "--json"]
+    if offline:
+        command.append("--no-fetch")
+    result = subprocess.run(command, capture_output=True, timeout=180)
+    report = json.loads(result.stdout)
+    findings({"core": report})
+    entries = set()
+    for row in report["vulnerabilities"]["list"]:
+        package = row["package"]
+        if package["source"] == CRATES:
+            entries.add((row["advisory"]["id"], package["name"], package["version"]))
+    if result.returncode != int(bool(report["vulnerabilities"]["count"])):
+        raise ValueError("Cargo audit did not finish normally")
+    return entries
+
+
+def improvement(before, after):
+    def risks(entries):
+        return {(key, name) for key, name, _ in entries}
+
+    if not risks(after) <= risks(before):
+        raise ValueError("Dependency refresh introduced a new advisory")
+    if len(after) > len(before):
+        raise ValueError("Dependency refresh increased the number of affected versions")
+    return len(after) < len(before)
+
+
 def prepare():
     subprocess.run(["cargo", "fetch", "--locked"], check=True, timeout=360)
-    affected = scan()
+    withdrawn = scan()
+    before = audit_core()
+    affected = sorted(set(withdrawn) | {f"{name}@{version}" for _, name, version in before})
     if not affected:
-        print("No yanked crates.io versions found.")
+        print("No affected crates.io versions found.")
         return
     command = ["cargo", "update"]
     for dependency in affected:
@@ -50,6 +122,10 @@ def prepare():
     subprocess.run(["cargo", "fetch", "--locked"], check=True, timeout=360)
     if scan():
         raise ValueError("Targeted update still includes withdrawn releases")
+    after = audit_core(offline=True)
+    if not improvement(before, after) and not withdrawn:
+        print("No compatible advisory reduction. Retaining the current lock.")
+        return
     if subprocess.check_output(["git", "diff", "--name-only"]).splitlines() != [b"Cargo.lock"]:
         raise ValueError("Unexpected changes to the dependency proposal")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
@@ -74,7 +150,7 @@ def publish():
     if not gate.git("ls-remote", "--heads", "origin", ref):
         commit = gate.git("-c", "user.name=github-actions[bot]", "-c",
                           "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-                          "commit-tree", tree, "-p", base, "-m", "Refresh withdrawn Cargo releases")
+                          "commit-tree", tree, "-p", base, "-m", "Refresh affected Cargo dependencies")
         gate.git("push", "origin", f"{commit}:{ref}")
     head = gate.fetch(branch)
     if gate.git("rev-parse", head + "^{tree}") != tree or gate.git("rev-parse", head + "^") != base:
@@ -82,7 +158,7 @@ def publish():
     owner = os.environ["GITHUB_REPOSITORY"].split("/")[0]
     prs = list(gate.open_pulls(head=f"{owner}:{branch}", base="main"))
     if not prs:
-        prs.append(gate.api("pulls", {"title": "Refresh withdrawn Cargo releases",
+        prs.append(gate.api("pulls", {"title": "Refresh affected Cargo dependencies",
                                       "head": branch, "base": "main", "draft": True,
                                       "body": "Targeted registry refresh for offline consumers."}, "POST"))
     pr, = prs
@@ -93,4 +169,4 @@ def publish():
 
 if __name__ == "__main__":
     import sys
-    {"prepare": prepare, "publish": publish}[sys.argv[1]]()
+    {"prepare": prepare, "publish": publish, "audit": audit}[sys.argv[1]]()
