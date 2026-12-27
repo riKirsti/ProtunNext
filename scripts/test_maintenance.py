@@ -15,6 +15,22 @@ import maintenance
 
 
 class Maintenance(unittest.TestCase):
+    def test_restore_routes_existing_proposals_only_on_original_commit(self):
+        with TemporaryDirectory() as folder, patch.object(maintenance.hosted, "git", return_value=b"base"):
+            root = Path(folder)
+            proposals = root / "maintenance-proposals"
+            proposals.mkdir()
+            report = {"commit": "base", "stages": {"performance": {}}}
+            output = root / "outputs"
+            with patch.dict(os.environ, RUNNER_TEMP=folder, GITHUB_OUTPUT=str(output)):
+                source = proposals / "report.json"
+                source.write_text(json.dumps(report))
+                maintenance.restore()
+                self.assertIn("platform=linux-x64", output.read_text())
+                source.write_text(json.dumps(dict(report, commit="other")))
+                with self.assertRaises(ValueError):
+                    maintenance.restore()
+
     def test_calendar_cycle_across_february_and_year_boundary(self):
         for month in (2, 3):
             day = dt.date(2027, month, 25)

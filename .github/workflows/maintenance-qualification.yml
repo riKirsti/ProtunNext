@@ -50,4 +50,5 @@ jobs:
           name: maintenance-${{ inputs.retry && 'retry' || 'first' }}-${{ matrix.platform }}
           path: ${{ runner.temp }}/maintenance-results/
           if-no-files-found: error
-          retention-days: 7
+          overwrite: true
+          retention-days: 14

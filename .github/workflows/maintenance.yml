@@ -187,6 +187,7 @@ jobs:
       platform: ${{ steps.propose.outputs.platform }}
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -194,17 +195,31 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
+      - id: cached
+        if: github.run_attempt > 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=maintenance-raw-proposals" --jq .total_count)
+          test "$count" = 1 || { echo "No unique paid proposal to restore. Refusing to regenerate on rerun."; exit 1; }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: github.run_attempt > 1
+        with:
+          name: maintenance-raw-proposals
+          path: ${{ runner.temp }}/maintenance-proposals/
       - uses: ./.github/actions/setup-opencode
+        if: github.run_attempt == 1
       - id: propose
         env:
-          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-        run: python scripts/maintenance.py propose
+          OPENCODE_API_KEY: ${{ github.run_attempt == 1 && secrets.OPENCODE_API_KEY || '' }}
+        run: python scripts/maintenance.py ${{ github.run_attempt == 1 && 'propose' || 'restore' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.run_attempt == 1
         with:
           name: maintenance-raw-proposals
           path: ${{ runner.temp }}/maintenance-proposals/
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 14
   replay-input:
     if: github.event_name == 'workflow_dispatch' && inputs.preview && !inputs.effort_check && inputs.benchmark_evidence
     runs-on: ubuntu-latest
@@ -287,7 +302,8 @@ jobs:
           name: maintenance-proposals
           path: ${{ runner.temp }}/maintenance-proposals/
           if-no-files-found: error
-          retention-days: 7
+          overwrite: true
+          retention-days: 14
   qualify:
     needs: [plan, preflight]
     if: >-
@@ -378,7 +394,8 @@ jobs:
           name: maintenance-decision
           path: ${{ runner.temp }}/maintenance-decision.json
           if-no-files-found: error
-          retention-days: 7
+          overwrite: true
+          retention-days: 14
   verify-drafts:
     needs: report
     if: ${{ !cancelled() && needs.report.result == 'success' && needs.report.outputs.drafts != '' && github.ref == 'refs/heads/main' && !inputs.preview }}

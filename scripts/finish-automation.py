@@ -110,10 +110,10 @@ def dispatch(workflow, branch, inputs=None):
 
 def unassigned_checks(run_id, run):
     # A hosted queue timeout can cancel a job while failing the workflow.
-    if (run.get("run_attempt") != 1 or run.get("conclusion") != "failure"
+    if (run.get("run_attempt") not in (1, 2, 3) or run.get("conclusion") != "failure"
             or run.get("path") not in {f".github/workflows/{name}" for name in CHECKS}):
         return False
-    page = api(f"actions/runs/{run_id}/attempts/1/jobs?per_page=100")
+    page = api(f"actions/runs/{run_id}/attempts/{run['run_attempt']}/jobs?per_page=100")
     jobs = page["jobs"]
     failed = [j for j in jobs if j["conclusion"] not in {"success", "skipped", "neutral"}]
     return (len(jobs) == page["total_count"] and bool(failed)
@@ -122,9 +122,9 @@ def unassigned_checks(run_id, run):
 
 
 def wait_for_runs(runs, branch, expected_sha):
-    deadline = time.monotonic() + 3600
+    deadline = time.monotonic() + 3900
     pending = set(runs)
-    retried = set()
+    retried = {}
     while pending and time.monotonic() < deadline:
         for run_id in tuple(pending):
             run = api(f"actions/runs/{run_id}", missing=True)
@@ -133,12 +133,12 @@ def wait_for_runs(runs, branch, expected_sha):
             if (run["head_sha"] != expected_sha or run["head_branch"] != branch
                     or run["event"] != "workflow_dispatch"):
                 raise RuntimeError("dispatched run does not match the expected branch and commit")
-            if run_id in retried and run.get("run_attempt", 1) == 1:
+            if run.get("run_attempt", 1) <= retried.get(run_id, 0):
                 continue
             if run["status"] == "completed":
-                if run_id not in retried and unassigned_checks(run_id, run):
+                if unassigned_checks(run_id, run):
                     api(f"actions/runs/{run_id}/rerun-failed-jobs", {}, "POST")
-                    retried.add(run_id)
+                    retried[run_id] = run["run_attempt"]
                     print(f"Retrying unassigned jobs in verification run {run_id}.")
                     continue
                 if run["conclusion"] != "success":
@@ -183,6 +183,67 @@ def verification_status(head, state, description):
                                           f"/actions/runs/{os.environ['GITHUB_RUN_ID']}"}, "POST")
 
 
+def queued_dependency(pr, repo):
+    auto = pr.get("auto_merge") or {}
+    return (pr["user"]["id"] == 49699333 and pr["state"] == "open" and not pr["draft"]
+            and pr["base"]["ref"] == "main" and pr["base"]["repo"]["full_name"] == repo
+            and (pr["head"]["repo"] or {}).get("full_name") == repo
+            and re.fullmatch(r"dependabot/(github_actions|npm_and_yarn)/[A-Za-z0-9_./-]+",
+                             pr["head"]["ref"]) is not None
+            and (auto.get("enabled_by") or {}).get("id") == 41898282
+            and auto.get("merge_method") == "squash")
+
+
+def reconcile_dependency():
+    """Refresh one previously admitted dependency change on the current main."""
+    repo = os.environ["GITHUB_REPOSITORY"]
+    base = os.environ["GITHUB_SHA"]
+    if base != main_sha() or fetch("main") != base:
+        return
+    require_merge_rule()
+    for item in open_pulls(base="main", sort="created", direction="asc"):
+        if not queued_dependency(item, repo):
+            continue
+        path = f"pulls/{int(item['number'])}"
+        pr = api(path)
+        if not queued_dependency(pr, repo) or pr["commits"] != 1:
+            continue
+        branch, old = pr["head"]["ref"], pr["head"]["sha"]
+        if fetch(branch) != old or git("merge-base", base, old) == base:
+            continue
+        data = api(f"commits/{old}")
+        if (len(data["parents"]) != 1 or (data["author"] or {}).get("id") != 49699333
+                or not data["commit"]["verification"]["verified"]):
+            continue
+        # Only accept the exact original patch on main. No conflict resolution or PR checkout.
+        expected = git("merge-tree", "--write-tree", old, base)
+        if not re.fullmatch(SHA, expected) or base != main_sha():
+            return
+        api(path + "/update-branch", {"expected_head_sha": old}, "PUT")
+        for _ in range(12):
+            time.sleep(5)
+            current = api(path)
+            head = current["head"]["sha"]
+            if head != old:
+                break
+        else:
+            raise TimeoutError("Dependency refresh did not publish a new commit")
+        if (not queued_dependency(current, repo) or current["head"]["ref"] != branch
+                or base != main_sha() or fetch(branch) != head
+                or git("show", "-s", "--format=%P %T", head) != f"{old} {base} {expected}"):
+            raise ValueError("Dependency refresh identity changed")
+        verification_status(head, "pending", "Checking refreshed dependency revision")
+        try:
+            check(branch, head)
+        except Exception:
+            verification_status(head, "failure", "Dependency verification did not complete")
+            raise
+        final = api(path)
+        if queued_dependency(final, repo) and final["head"]["sha"] == head and main_sha() == base:
+            verification_status(head, "success", "Exact refreshed dependency revision passed")
+        return
+
+
 def pr_verification():
     with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as file:
         trigger = json.load(file)["workflow_run"]
@@ -191,7 +252,7 @@ def pr_verification():
         if (branch == "main" and re.fullmatch(SHA, head) and head == main_sha()
                 and unassigned_checks(trigger["id"], trigger)):
             current = api(f"actions/runs/{trigger['id']}")
-            if (current["status"] == "completed" and current["run_attempt"] == 1
+            if (current["status"] == "completed" and current["run_attempt"] == trigger.get("run_attempt", 1)
                     and current["head_sha"] == head and head == main_sha()):
                 api(f"actions/runs/{trigger['id']}/rerun-failed-jobs", {}, "POST")
         return
@@ -219,8 +280,8 @@ def pr_verification():
         if run is None or run["status"] != "completed":
             continue
         if run.get("id") and source["id"] == pr["base"]["repo"]["id"] and unassigned_checks(run["id"], run):
-            # Only the completing workflow may retry itself, once.
-            if trigger["id"] == run["id"]:
+            # Only the completing attempt may retry itself.
+            if trigger["id"] == run["id"] and trigger.get("run_attempt") == run.get("run_attempt"):
                 api(f"actions/runs/{run['id']}/rerun-failed-jobs", {}, "POST")
                 verification_status(head, "pending", "Retrying checks without an assigned runner")
                 return
@@ -402,7 +463,9 @@ def finish_upstream(update):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["pr-verification"]:
+    if sys.argv[1:] == ["dependency-refresh"]:
+        reconcile_dependency()
+    elif sys.argv[1:] == ["pr-verification"]:
         pr_verification()
     else:
         try:
