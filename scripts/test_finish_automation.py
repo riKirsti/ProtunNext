@@ -2,6 +2,7 @@
 
 import importlib.util
 import io
+import subprocess
 import json
 from contextlib import chdir
 from pathlib import Path
@@ -15,6 +16,47 @@ spec.loader.exec_module(finish)
 
 
 class Autocomplete(unittest.TestCase):
+    def test_refresh_excludes_main_changes_from_progress(self):
+        with TemporaryDirectory() as folder, chdir(folder):
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+                     "-c", "commit.gpgsign=false", *args], text=True).strip()
+
+            git("init", "-q")
+
+            def commit(name):
+                Path(name).write_bytes(b"fixture")
+                git("add", name)
+                git("commit", "-qm", name)
+                return git("rev-parse", "HEAD")
+
+            root = commit("root")
+            old = commit("draft")
+            git("checkout", "-q", "--detach", root)
+            base = commit("main")
+            git("checkout", "-q", "--detach", old)
+            git("merge", "-q", "--no-edit", base)
+            head = git("rev-parse", "HEAD")
+            start = finish.round_baseline(base, old, head)
+            self.assertEqual(finish.upstream_coverage.changes(start, head), set())
+            updated = commit("new")
+            self.assertEqual(finish.upstream_coverage.changes(start, updated), {"new"})
+            with self.assertRaises(ValueError):
+                finish.round_baseline(base, old, updated)
+
+    def test_only_current_main_push_can_retry(self):
+        head = "a" * 40
+        run = dict(id=42, head_sha=head, event="push", head_branch="main",
+                   status="completed", run_attempt=1)
+        with (patch.dict(finish.os.environ, GITHUB_EVENT_PATH="event"),
+              patch("builtins.open", return_value=io.StringIO(json.dumps({"workflow_run": run}))),
+              patch.object(finish, "main_sha", return_value=head),
+              patch.object(finish, "unassigned_checks", return_value=True),
+              patch.object(finish, "api", return_value=run) as api):
+            finish.pr_verification()
+            api.assert_called_with("actions/runs/42/rerun-failed-jobs", {}, "POST")
+
     def test_resume_only_new_progress_on_first_attempt_with_bounded_depth(self):
         base, head = "a" * 40, "b" * 40
         env = {"GITHUB_SHA": base, "PUBLISHED_HEAD": head, "GITHUB_RUN_ATTEMPT": "1",

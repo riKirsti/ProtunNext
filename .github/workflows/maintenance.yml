@@ -290,13 +290,16 @@ jobs:
           retention-days: 7
   qualify:
     needs: [plan, preflight]
-    if: needs.preflight.outputs.candidates == 'true'
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.preflight.result == 'success' &&
+      needs.preflight.outputs.candidates == 'true' }}
     permissions: {contents: read}
     uses: ./.github/workflows/maintenance-qualification.yml
     with:
       matrix: ${{ needs.plan.outputs.matrix }}
   retry-plan:
     needs: qualify
+    if: ${{ !cancelled() && needs.qualify.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -319,7 +322,7 @@ jobs:
         run: python scripts/maintenance.py retry-plan
   retry:
     needs: retry-plan
-    if: needs.retry-plan.outputs.matrix != ''
+    if: ${{ !cancelled() && needs.retry-plan.result == 'success' && needs.retry-plan.outputs.matrix != '' }}
     permissions: {contents: read}
     uses: ./.github/workflows/maintenance-qualification.yml
     with:
@@ -378,7 +381,7 @@ jobs:
           retention-days: 7
   verify-drafts:
     needs: report
-    if: needs.report.outputs.drafts != '' && github.ref == 'refs/heads/main' && !inputs.preview
+    if: ${{ !cancelled() && needs.report.result == 'success' && needs.report.outputs.drafts != '' && github.ref == 'refs/heads/main' && !inputs.preview }}
     runs-on: ubuntu-latest
     timeout-minutes: 170
     permissions:
