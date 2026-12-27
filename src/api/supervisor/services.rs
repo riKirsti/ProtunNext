@@ -2,6 +2,10 @@
 use super::*;
 use std::{collections::HashMap, sync::atomic::AtomicU64};
 
+mod captive_portal;
+pub(super) use captive_portal::PortalCommand;
+pub use captive_portal::{CaptivePortalCanary, CaptivePortalHost};
+
 #[cfg(feature = "control-plane")]
 mod portal;
 #[cfg(feature = "control-plane")]
@@ -24,6 +28,7 @@ struct State {
     closed: bool,
     dns: Option<LocalServiceDns>,
     pending: HashMap<u64, (Peer, Reply)>,
+    portal: captive_portal::PendingPortal,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

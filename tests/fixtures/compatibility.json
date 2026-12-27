@@ -1,8 +1,8 @@
 {
   "upstream": {
     "repository": "https://github.com/ProtonVPN/protun",
-    "tag": "v4.0.1",
-    "commit": "4bdad7ae99b4f9247e944744857d7192f4abeebf"
+    "tag": "v5.0.0",
+    "commit": "afc66f64f6c8d977b7ca247a18554484f960a591"
   },
   "scope": "Coverage index, not proof of execution or live acceptance. Status remains in src/requirements.json.",
   "contracts": "tests/contracts/api.rs",

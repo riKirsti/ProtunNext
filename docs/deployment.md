@@ -12,6 +12,20 @@ resources on failure, disconnect, provider shutdown and process lifecycle events
 Use the managed connection API for peer updates/recovery, callbacks, statistics
 and account settings. Applied values/refusals must come from the service.
 
+For captive-portal detection, a native host can register a `CaptivePortalHost`
+with `Connection::configure_captive_portal` after connecting. Schedule probes on
+the host's uplink executor and report detections for the current uplink using
+`Connection::report_captive_portal`. Reports are delivered on the control thread,
+including while the tunnel is offline. The callback receives the detector's URL
+as supplied.
+
+Android consumers collect `ConnectionManager.captivePortals` before connecting.
+Treat URLs as untrusted input and require user action before navigation. The
+three-argument connect overload selects a canary. With no selection, probing
+requires the platform captive-portal signal. Only unvalidated non-VPN uplinks
+are probed. The host network security policy must permit HTTP for the selected
+canary host. Keep cleartext disabled for other destinations.
+
 Keep private configurations and keys outside source control with restricted
 access. Never ship public test credentials or trust the fixture CA. Avoid logging
 tokens, selectors, keys, captures or personal device/network identifiers. Captures
