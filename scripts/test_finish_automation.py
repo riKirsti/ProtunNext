@@ -20,7 +20,7 @@ class Autocomplete(unittest.TestCase):
         with TemporaryDirectory() as folder, chdir(folder):
             def git(*args):
                 return subprocess.check_output(
-                    ["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+                    ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
                      "-c", "commit.gpgsign=false", *args], text=True).strip()
 
             git("init", "-q")
