@@ -129,15 +129,23 @@ pub(crate) fn run<N: Network>(
         // Bounded work per source, with immediate continuation if a budget expires.
         if network_error.is_none() && !network.handshaking() {
             let action = probe.as_mut().map_or(ProbeAction::None, |p| {
-                p.action(boottime().expect("continuous clock"))
+                p.action(
+                    boottime().expect("continuous clock"),
+                    pool.available() >= 2 && to_net.len() + network.pending() < 62,
+                )
             });
             match action {
                 ProbeAction::Failed => {
                     return Err(std::io::Error::from(std::io::ErrorKind::TimedOut).into());
                 }
-                ProbeAction::Send
-                    if pool.available() >= 2 && to_net.len() + network.pending() < 62 =>
-                {
+                ProbeAction::Congested => {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "local probe queue remained full",
+                    )
+                    .into());
+                }
+                ProbeAction::Send => {
                     if probe.as_ref().is_some_and(PathProbe::retry_handshake)
                         && session.statistics().handshake_age.is_none()
                     {

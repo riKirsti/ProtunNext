@@ -25,13 +25,14 @@ pub(super) fn enqueue_network(
     observer: Option<&Observer>,
     probe: &mut Option<PathProbe>,
 ) -> Result<()> {
-    if let Some(probe) = probe {
-        probe.sent();
-    }
     if let Some(observer) = observer {
         observer.capture_wireguard(packet.data(), true);
     }
-    enqueue(pool, queue, packet)
+    enqueue(pool, queue, packet)?;
+    if let Some(probe) = probe {
+        probe.sent();
+    }
+    Ok(())
 }
 pub(super) fn encrypt_owned(
     session: &mut Session,
