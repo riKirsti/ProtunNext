@@ -20,8 +20,17 @@ internal fun canaryUrl(choice: CaptivePortalCanary?): String? = when (choice) {
 }
 
 // Never follow a redirect or send a portal URL back over the network.
-internal fun loginUrl(base: String, code: Int, location: String?): String? {
-    if (code == 200) return base
+internal fun loginUrl(base: String, code: Int, location: String?, body: String = ""): String? {
+    if (code == 200) {
+        val expected = when (base) {
+            canaryUrl(CaptivePortalCanary.FIREFOX) -> body.trim() == "success"
+            canaryUrl(CaptivePortalCanary.MICROSOFT) -> body.trim() == "Microsoft Connect Test"
+            canaryUrl(CaptivePortalCanary.APPLE) -> body.contains("<title>Success</title>", ignoreCase = true) &&
+                body.contains("<body>Success</body>", ignoreCase = true)
+            else -> false
+        }
+        return if (expected) null else base
+    }
     if (code !in 300..399 || location.isNullOrBlank() || location.length > 8192) return null
     return runCatching {
         URI(base).resolve(location).takeIf {
@@ -72,8 +81,10 @@ internal class PortalDetector(
                     request.connectTimeout = 3000
                     request.readTimeout = 3000
                     val code = request.responseCode
-                    if (code == 200 && !destination.endsWith("/generate_204")) null
-                    else loginUrl(destination, code, request.getHeaderField("Location"))
+                    val body = if (code == 200 && !destination.endsWith("/generate_204")) {
+                        request.inputStream.use { it.readNBytes(1024).decodeToString() }
+                    } else ""
+                    loginUrl(destination, code, request.getHeaderField("Location"), body)
                 } finally {
                     request.disconnect()
                 }
