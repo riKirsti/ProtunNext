@@ -5,9 +5,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PortalDetectorTest {
+    @Test fun rejectsResultsFromPriorNetworks() {
+        val sent = mutableListOf<String>()
+        val delivered = mutableListOf<String>()
+        val queue = PortalDelivery({ sent.add(it) }, { delivered.add(it) })
+        val old = queue.advance()
+        queue.offer(old, "same")
+        val next = queue.advance()
+        queue.offer(old, "obsolete")
+        queue.offer(next, "same")
+        assertEquals(listOf("same"), sent)
+        queue.acknowledge("same")
+        assertTrue(delivered.isEmpty())
+        assertEquals(listOf("same", "same"), sent)
+        queue.acknowledge("same")
+        queue.acknowledge("same")
+        assertEquals(listOf("same"), delivered)
+    }
+
     @Test fun selectsCanaryAndChecksRedirects() {
         assertEquals(4, CaptivePortalCanary.values().map { canaryUrl(it) }.toSet().size)
-        assertEquals(canaryUrl(CaptivePortalCanary.GOOGLE), canaryUrl(null))
+        assertNull(canaryUrl(null))
         val base = "http://example.com/probe"
         assertNull(loginUrl(base, 204, null))
         assertNull(loginUrl(base, 302, "javascript:alert(1)"))

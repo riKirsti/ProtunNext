@@ -304,6 +304,7 @@
       ],
       "reason": "Run detection on a non-VPN network outside the tunnel and discard stale results by session and uplink revision.",
       "tests": [
+        "android/src/test/java/io/github/rikirsti/protunnext/android/PortalDetectorTest.kt::rejectsResultsFromPriorNetworks",
         "android/src/test/java/io/github/rikirsti/protunnext/android/PortalDetectorTest.kt::selectsCanaryAndChecksRedirects",
         "tests/captive_portal.rs::selected_canary_reaches_host_detector",
         "tests/captive_portal.rs::portal_url_reaches_host_callback_while_tunnel_is_offline"

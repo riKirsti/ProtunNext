@@ -119,8 +119,7 @@ class ProtunVpnService : VpnService() {
             val caps = candidates[network] ?: return@takeIf false
             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
                 caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
-                (selection != null || caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL))
+                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         })
     }
     internal fun native(action: Connection.() -> Unit) = submit { current?.action() }
@@ -184,13 +183,15 @@ class ProtunVpnService : VpnService() {
                     override fun protectSocket(socketFd: Int): Boolean = protectDescriptor(socketFd)
                 }, cache)
         }
-        val session = checkNotNull(current)
         selection = canary
-        val probe = PortalDetector({ action -> submit { if (epoch == generation.get()) action() } },
-            session::reportCaptivePortal, core.connectionManager::detected)
-        detector = probe
-        check(session.configureCaptivePortal(canary, probe))
-        refreshDetector()
+        if (canary != null) {
+            val session = checkNotNull(current)
+            val probe = PortalDetector({ action -> submit { if (epoch == generation.get()) action() } },
+                session::reportCaptivePortal, core.connectionManager::detected)
+            detector = probe
+            check(session.configureCaptivePortal(canary, probe))
+            refreshDetector()
+        }
         if (next.tunnel.connectionMode is ConnectionMode.LocalAgent)
             core.renewals?.started(next.userId, checkNotNull(current))
         config = next

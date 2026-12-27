@@ -11,11 +11,12 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.Future
 
-internal fun canaryUrl(choice: CaptivePortalCanary?): String = when (choice) {
+internal fun canaryUrl(choice: CaptivePortalCanary?): String? = when (choice) {
     CaptivePortalCanary.APPLE -> "http://captive.apple.com/hotspot-detect.html"
     CaptivePortalCanary.MICROSOFT -> "http://www.msftconnecttest.com/connecttest.txt"
     CaptivePortalCanary.FIREFOX -> "http://detectportal.firefox.com/success.txt"
-    CaptivePortalCanary.GOOGLE, null -> "http://connectivitycheck.gstatic.com/generate_204"
+    null -> null
+    CaptivePortalCanary.GOOGLE -> "http://connectivitycheck.gstatic.com/generate_204"
 }
 
 // Never follow a redirect or send a portal URL back over the network.
@@ -31,17 +32,15 @@ internal fun loginUrl(base: String, code: Int, location: String?): String? {
 
 internal class PortalDetector(
     private val post: (() -> Unit) -> Unit,
-    private val report: (String) -> Boolean,
-    private val notifyApp: (String) -> Unit
+    report: (String) -> Boolean,
+    notifyApp: (String) -> Unit
 ) : CaptivePortalHost {
     private val worker = ThreadPoolExecutor(1, 1, 10, TimeUnit.SECONDS,
         ArrayBlockingQueue<Runnable>(1)).apply { allowCoreThreadTimeOut(true) }
     private var active: Future<*>? = null
     private var network: Network? = null
     private var target: String? = null
-    private var revision = 0L
-    private var pending: Pair<Long, String>? = null
-    private var deferred: String? = null
+    private val delivery = PortalDelivery(report, notifyApp)
 
     override fun configureCanary(canary: CaptivePortalCanary?) = post {
         target = canaryUrl(canary)
@@ -49,15 +48,7 @@ internal class PortalDetector(
     }
 
     override fun onCaptivePortalDetected(captivePortalUrl: String) = post {
-        val event = pending
-        pending = null
-        if (event == (revision to captivePortalUrl)) notifyApp(captivePortalUrl)
-        deferred?.let { deferred = null; deliver(it) }
-    }
-
-    private fun deliver(url: String) {
-        if (pending != null) deferred = url
-        else if (report(url)) pending = revision to url
+        delivery.acknowledge(captivePortalUrl)
     }
 
     fun select(next: Network?) {
@@ -68,9 +59,8 @@ internal class PortalDetector(
 
     private fun schedule() {
         active?.cancel(true)
-        deferred = null
         worker.purge()
-        val ticket = ++revision
+        val ticket = delivery.advance()
         val uplink = network ?: return
         val destination = target ?: return
         active = worker.submit {
@@ -89,14 +79,48 @@ internal class PortalDetector(
                 }
             } catch (_: Exception) { null }
             if (result != null) post {
-                if (ticket == revision) deliver(result)
+                delivery.offer(ticket, result)
             }
         }
     }
 
     fun close() {
-        ++revision
+        delivery.advance()
         active?.cancel(true)
         worker.shutdownNow()
+    }
+}
+
+
+// Confined to the service control handler. A late acknowledgement must not
+// publish a URL from a previous network, even when both portals use the same URL.
+internal class PortalDelivery(
+    private val report: (String) -> Boolean,
+    private val publish: (String) -> Unit
+) {
+    private var revision = 0L
+    private var pending: Pair<Long, String>? = null
+    private var deferred: String? = null
+
+    fun advance(): Long {
+        deferred = null
+        return ++revision
+    }
+
+    fun offer(ticket: Long, url: String) {
+        if (ticket != revision) return
+        if (pending != null) deferred = url
+        else if (report(url)) pending = ticket to url
+    }
+
+    fun acknowledge(url: String) {
+        val event = pending ?: return
+        if (event.second != url) return
+        pending = null
+        if (event.first == revision) publish(url)
+        deferred?.let {
+            deferred = null
+            offer(revision, it)
+        }
     }
 }

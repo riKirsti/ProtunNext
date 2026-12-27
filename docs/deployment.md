@@ -21,8 +21,7 @@ as supplied.
 
 Android consumers collect `ConnectionManager.captivePortals` before connecting.
 Treat URLs as untrusted input and require user action before navigation. The
-three-argument connect overload selects a canary. With no selection, probing
-requires the platform captive-portal signal. Only unvalidated non-VPN uplinks
+three-argument connect overload selects a canary. With no selection, no probe is sent. Only unvalidated non-VPN uplinks
 are probed. The host network security policy must permit HTTP for the selected
 canary host. Keep cleartext disabled for other destinations.
 
