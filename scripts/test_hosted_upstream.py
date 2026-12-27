@@ -40,12 +40,13 @@ class HostedUpstream(unittest.TestCase):
         with patch.dict(os.environ, {"OPENCODE_API_KEY": ""}), self.assertRaisesRegex(RuntimeError, "credentials"):
             hosted.propose()
 
-    def test_agent_allows_all_tools_with_the_pinned_model(self):
+    def test_agent_uses_file_tools_without_shell_or_network_plugins(self):
         config = hosted.opencode_ci.configuration()
         self.assertEqual(config["model"], "opencode/deepseek-v4.1-flash")
-        self.assertEqual(config["permissions"], [{"action": "*", "resource": "*", "effect": "allow"}])
-        self.assertNotIn("policies", config)
-        self.assertEqual(config["websearch"], {"provider": "random"})
+        grants = {row["action"] for row in config["permissions"] if row["effect"] == "allow"}
+        self.assertEqual(grants, {"read", "glob", "grep", "edit"})
+        self.assertIn({"action": "tool.use", "resource": "shell:*", "effect": "deny"}, config["policies"])
+        self.assertIn({"action": "mcp.use", "resource": "*", "effect": "deny"}, config["policies"])
 
     def test_generated_patch_excludes_workflow_and_publication_paths(self):
         for path in (".github/workflows/release.yml", "scripts/hosted-upstream.py",

@@ -12,6 +12,13 @@ resources on failure, disconnect, provider shutdown and process lifecycle events
 Use the managed connection API for peer updates/recovery, callbacks, statistics
 and account settings. Applied values/refusals must come from the service.
 
+For captive-portal detection, a native host can register a `CaptivePortalHost`
+with `Connection::configure_captive_portal` after connecting. Schedule probes on
+the host's uplink executor and report detections for the current uplink using
+`Connection::report_captive_portal`. Reports are delivered on the control thread,
+including while the tunnel is offline. The callback receives the detector's URL
+as supplied.
+
 Keep private configurations and keys outside source control with restricted
 access. Never ship public test credentials or trust the fixture CA. Avoid logging
 tokens, selectors, keys, captures or personal device/network identifiers. Captures
@@ -124,3 +131,13 @@ Verify the source release against the stable Cargo version, implementation
 coverage, frozen API contracts, vendor hashes, platform tests and linked
 erasure checks for the exact source commit. Verify live service and device
 behavior separately on each deployment target.
+
+### Package discovery
+
+After publishing a stable source release, the optional repository secret
+`OPENWRT_DISPATCH_TOKEN` enables an immediate request to run the package
+updater on its default branch. Scope a dedicated fine-grained token to
+`riKirsti/openwrt-tools` with Actions write access only. The receiver
+resolves the latest stable tag independently and checks the source commit.
+Without the secret or if delivery is uncertain, scheduled discovery recovers
+the update. Do not resend an ambiguous publication request.

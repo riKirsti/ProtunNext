@@ -64,9 +64,11 @@ def diagnostic(model, result, stop, rates=None):
     counts = {k: n for k, n in usage.items() if k in {
         "input_tokens", "output_tokens", "prompt_tokens", "completion_tokens"
     } and type(n) is int}
+    estimate = None
     if rates and {"input_tokens", "output_tokens"} <= counts.keys():
         estimate = sum(counts[k + "_tokens"] * rates[k]["price"] for k in ("input", "output")) / 1000000
         print(f"Review standard USD before cache discounts: {estimate:.8f}", flush=True)
+    model_policy.record_usage(model, counts, estimate, source="review")
     print("Review token usage", json.dumps(counts), flush=True)
     print(f"{model} identity={result['model'] == model} finish={stop} output={int(count)}", flush=True)
 

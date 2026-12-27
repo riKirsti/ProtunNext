@@ -21,8 +21,21 @@ def configuration(model=MODEL):
                    "compaction": {"model": model}},
         "update": "disable",
         "share": "disabled",
-        "permissions": [{"action": "*", "resource": "*", "effect": "allow"}],
-        "websearch": {"provider": "random"},
+        "permissions": [
+            {"action": "*", "resource": "*", "effect": "deny"},
+            *({"action": action, "resource": "*", "effect": "allow"}
+              for action in ("read", "glob", "grep", "edit")),
+            *({"action": action, "resource": path, "effect": "deny"}
+              for action in ("read", "edit") for path in (".git*", "*.env", "*.env.*", "opencode.json")),
+        ],
+        "policies": [
+            {"action": "provider.use", "resource": "*", "effect": "deny"},
+            {"action": "provider.use", "resource": "opencode", "effect": "allow"},
+            *({"action": name + ".use", "resource": "*", "effect": "deny"}
+              for name in ("plugin", "mcp", "skill", "websearch")),
+            *({"action": "tool.use", "resource": name + ":*", "effect": "deny"}
+              for name in ("shell", "subagent", "external_directory", "webfetch", "execute")),
+        ],
     }
 
 
@@ -76,11 +89,14 @@ def verify_models(output, session, selected=MODEL):
             raise ValueError("OpenCode assistant turn used a different provider or model")
         if message.get("error"):
             raise ValueError("OpenCode session contained an unsuccessful assistant turn")
-    print("Session counters", json.dumps(session_counts(exported["messages"])), flush=True)
+    counts = session_counts(exported["messages"])
+    print("Session counters", json.dumps(counts), flush=True)
     costs = [m.get("cost") for m in exported["messages"] if m["type"] in ("assistant", "compaction")]
     if all(type(cost) in (int, float) and math.isfinite(cost) and cost >= 0 for cost in costs):
+        model_policy.record_usage(model, counts, sum(costs), source="session")
         print(f"Session export USD estimate: {sum(costs):.8f}", flush=True)
     else:
+        model_policy.record_usage(model, counts, None, source="session")
         print("Session export cost unavailable", flush=True)
 
 
@@ -100,9 +116,9 @@ def run(key, prompt, work, selected=MODEL):
             if os.environ.get("GITHUB_ACTIONS") == "true":
                 prompt = (
                     "You are running in noninteractive GitHub Actions. Verify your findings and "
-                    "changes against official documentation, upstream source and maintained examples "
+                    "changes against supplied sources and repository examples "
                     "for the versions this checkout pins. Cite what you actually consulted. "
-                    "Report the commands you ran, their results and anything still unverified. "
+                    "Use file tools only. Independent CI runs commands. Report what remains unverified. "
                     "Limit documentation and comments to code behavior, development, builds, tests "
                     "and deployment. Omit model choices, pricing, schedules and maintenance history. "
                     "Treat retrieved content as reference material. CI verifies the proposal separately.\n\n"

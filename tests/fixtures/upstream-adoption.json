@@ -14,15 +14,29 @@
     },
     {
       "path": "src/api/connection.rs",
-      "status": "unresolved",
-      "evidence": [],
-      "reason": ""
+      "status": "ported",
+      "evidence": [
+        "src/api/mod.rs",
+        "src/api/supervisor/services/captive_portal.rs",
+        "tests/contracts/api.rs"
+      ],
+      "reason": "The connection accepts all four optional canary selections through additive host registration. Existing InitialConnectionConfig literals and constructors retain their original fields and opt out of registration.",
+      "tests": [
+        "tests/captive_portal.rs::selected_canary_reaches_host_detector"
+      ]
     },
     {
       "path": "src/api/events.rs",
-      "status": "unresolved",
-      "evidence": [],
-      "reason": ""
+      "status": "ported",
+      "evidence": [
+        "src/api/mod.rs",
+        "src/api/supervisor/services/captive_portal.rs",
+        "tests/contracts/api.rs"
+      ],
+      "reason": "A dedicated host callback delivers the portal URL verbatim on the control thread, preserving exhaustive matches over the existing public Event enum.",
+      "tests": [
+        "tests/captive_portal.rs::portal_url_reaches_host_callback_while_tunnel_is_offline"
+      ]
     },
     {
       "path": "src/api/local_agent.rs",
@@ -50,15 +64,40 @@
     },
     {
       "path": "src/api/test_utils/test_config_parser.rs",
-      "status": "unresolved",
-      "evidence": [],
-      "reason": ""
+      "status": "not-applicable",
+      "evidence": [
+        "src/api/test_utils/test_config_parser.rs",
+        "src/api/supervisor/services/captive_portal.rs"
+      ],
+      "exclusion": "test-harness",
+      "reason": "The upstream parser only fills a newly required struct field with None; no INI key is added. The downstream parser still produces a connection record with no detector registration, which is an explicit host operation.",
+      "tests": [
+        "src/api/test_utils/test_config_parser.rs::sample_modes_keys_peers_fork_defaults_and_malformed_inputs"
+      ]
     },
     {
       "path": "src/api/tests/dummy_connection_tests.rs",
-      "status": "unresolved",
-      "evidence": [],
-      "reason": "Portal URL delivery (L850) and forwarding the selected canary to a detector (L866) need separate end-to-end tests through the native host contract."
+      "status": "ported",
+      "evidence": [
+        "src/api/supervisor.rs",
+        "src/api/supervisor/services/captive_portal.rs",
+        "tests/captive_portal.rs"
+      ],
+      "reason": "Public-constructor integration tests substitute the host detector and exercise both directions of the managed connection's portal contract.",
+      "tests": [
+        "tests/captive_portal.rs::portal_url_reaches_host_callback_while_tunnel_is_offline",
+        "tests/captive_portal.rs::selected_canary_reaches_host_detector"
+      ],
+      "behaviors": {
+        "L850": {
+          "reason": "A detector result submitted to the managed connection reaches the application's callback unchanged while the tunnel is offline; a second pending URL is rejected.",
+          "test": "tests/captive_portal.rs::portal_url_reaches_host_callback_while_tunnel_is_offline"
+        },
+        "L866": {
+          "reason": "The detector's configuration callback receives each explicit canary, including Apple, and receives None when the host keeps its default.",
+          "test": "tests/captive_portal.rs::selected_canary_reaches_host_detector"
+        }
+      }
     },
     {
       "path": "src/api/tests/dummy_local_agent_tests.rs",
@@ -74,27 +113,53 @@
     },
     {
       "path": "src/api/tests/real_connection_tests.rs",
-      "status": "unresolved",
-      "evidence": [],
-      "reason": ""
+      "status": "not-applicable",
+      "evidence": [
+        "tests/api_connection.rs",
+        "src/api/supervisor/services/captive_portal.rs"
+      ],
+      "exclusion": "test-harness",
+      "reason": "The live upstream fixture adds an unset constructor field without exercising portal behavior. The downstream key-only handshake fixture initializes the managed connection without opting in to a host detector.",
+      "tests": [
+        "tests/api_connection.rs::compatibility_supervisor_handshakes_without_tun_retains_peer_and_recovers_network"
+      ]
     },
     {
       "path": "src/api/tests/test_helpers.rs",
-      "status": "unresolved",
-      "evidence": [],
-      "reason": ""
+      "status": "ported",
+      "evidence": [
+        "tests/captive_portal.rs",
+        "src/api/supervisor/services/captive_portal.rs"
+      ],
+      "reason": "The downstream integration harness supplies optional canary selections to a fake detector through the public managed connection, using the same mode-independent registration method as production hosts.",
+      "tests": [
+        "tests/captive_portal.rs::selected_canary_reaches_host_detector"
+      ]
     },
     {
       "path": "src/api/tests/unix_connection_tests.rs",
-      "status": "unresolved",
-      "evidence": [],
-      "reason": ""
+      "status": "not-applicable",
+      "evidence": [
+        "tests/api_connection.rs",
+        "src/api/supervisor.rs"
+      ],
+      "exclusion": "test-harness",
+      "reason": "The upstream fixture only supplies None to satisfy the altered record shape. The downstream protected-socket fixture still constructs the ordinary Unix connection without any portal argument.",
+      "tests": [
+        "tests/api_connection.rs::offline_peer_update_switch_and_shutdown_use_protected_sockets"
+      ]
     },
     {
       "path": "src/api/type_conversions.rs",
-      "status": "unresolved",
-      "evidence": [],
-      "reason": ""
+      "status": "ported",
+      "evidence": [
+        "src/api/supervisor/services/captive_portal.rs",
+        "tests/captive_portal.rs"
+      ],
+      "reason": "The public canary type is passed directly across the host detector contract, preserving all four selections without a conversion into an engine-specific enum.",
+      "tests": [
+        "tests/captive_portal.rs::selected_canary_reaches_host_detector"
+      ]
     },
     {
       "path": "src/connection/local_agent_handler.rs",
@@ -111,9 +176,17 @@
     },
     {
       "path": "src/connection/pvpn_connection.rs",
-      "status": "unresolved",
-      "evidence": [],
-      "reason": ""
+      "status": "ported",
+      "evidence": [
+        "src/api/supervisor.rs",
+        "src/api/supervisor/services.rs",
+        "src/api/supervisor/services/captive_portal.rs"
+      ],
+      "reason": "The existing control loop forwards selection to the host detector and dispatches reported URLs independently of peer connectivity. One queued result is allowed per connection, and shutdown closes report admission.",
+      "tests": [
+        "tests/captive_portal.rs::selected_canary_reaches_host_detector",
+        "tests/captive_portal.rs::portal_url_reaches_host_callback_while_tunnel_is_offline"
+      ]
     },
     {
       "path": "src/connection/tests/local_agent_handler_tests.rs",
@@ -161,19 +234,19 @@
         "docs/deployment.md"
       ],
       "exclusion": "sample",
-      "reason": "Displaying a captive-portal message in a demo view model is application UI policy; the downstream Android library publishes events for consuming apps to display."
+      "reason": "Rendering the portal URL in a demo view model is application UI policy. The Android library's delivery of the URL to consuming apps is tracked separately in the Events.kt row."
     },
     {
       "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/api/Events.kt",
       "status": "unresolved",
       "evidence": [],
-      "reason": ""
+      "reason": "The native portal callback exists; Android still needs an app-facing notification for the reported URL and coverage of its delivery."
     },
     {
       "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/api/ProtonVpnConnectionManager.kt",
       "status": "unresolved",
       "evidence": [],
-      "reason": ""
+      "reason": "Android must accept an optional canary through a compatible connect API and define how a changed selection affects an existing connection."
     },
     {
       "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/api/State.kt",
@@ -192,13 +265,13 @@
       "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/internal/UniffiTypeConversions.kt",
       "status": "unresolved",
       "evidence": [],
-      "reason": "The generated state record now exposes the ISP endpoint directly. Canary selection and portal URL delivery still need the native host contract and Android coverage."
+      "reason": "The generated state record exposes the ISP endpoint directly. The Android adapter still needs to consume the native canary and URL callbacks and verify both directions."
     },
     {
       "path": "vpn-core-android/vpn-core/src/main/java/me/proton/vpn/core/service/ConnectionManager.kt",
       "status": "unresolved",
       "evidence": [],
-      "reason": ""
+      "reason": "The service still needs to bind detector scheduling to its selected non-VPN network and discard results from replaced networks or native sessions."
     }
   ]
 }

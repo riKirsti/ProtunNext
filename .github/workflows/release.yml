@@ -88,3 +88,23 @@ jobs:
           EOF
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "ProtunNext $VERSION" --notes-file release-notes.md
+
+  notify:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 3
+    steps:
+      - name: Request fresh package discovery after publication
+        env:
+          GH_TOKEN: ${{ secrets.OPENWRT_DISPATCH_TOKEN }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo 'Package discovery will use the scheduled check.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' \
+            repos/riKirsti/openwrt-tools/actions/workflows/update-versions.yml/dispatches \
+            -f ref=main -f 'inputs[preview]=false' -f 'inputs[replay]=none' --silent; then
+            echo '::warning::Package notification not confirmed. Scheduled discovery remains active.'
+          fi

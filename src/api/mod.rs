@@ -32,7 +32,9 @@ pub mod test_utils;
 pub mod types;
 pub mod connection {
     #[cfg(any(unix, windows))]
-    pub use super::supervisor::{Connection, LocalServiceDns};
+    pub use super::supervisor::{
+        CaptivePortalCanary, CaptivePortalHost, Connection, LocalServiceDns,
+    };
     pub use super::types::*;
 }
 #[cfg(unix)]
@@ -46,6 +48,8 @@ pub mod state {
     };
 }
 pub mod events {
+    #[cfg(any(unix, windows))]
+    pub use super::supervisor::CaptivePortalHost;
     pub use super::types::{
         ApiEndpoint, CaptureStopReason, ErrorEvent, Event, LocalAgentSettingType,
         PvpnClientLocalServiceKind,

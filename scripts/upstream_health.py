@@ -19,8 +19,8 @@ def inspect(now, workflow, runs, pulls, release, tag, adapter):
     scheduled = [run for run in runs if run["event"] == "schedule"]
     if not scheduled or age(scheduled[0]["created_at"]) > dt.timedelta(days=9):
         yield "No scheduled upstream check in nine days"
-    if runs and runs[0]["status"] == "completed" and runs[0]["conclusion"] != "success":
-        yield "Latest upstream monitor run did not succeed"
+    if scheduled and scheduled[0]["status"] == "completed" and scheduled[0]["conclusion"] != "success":
+        yield "Latest scheduled upstream monitor run did not succeed"
     for pr in pulls:
         if (pr["head"]["ref"].startswith("upstream/") and pr["user"]["login"] == "github-actions[bot]"
                 and age(pr["updated_at"]) > dt.timedelta(days=14)):
@@ -31,6 +31,15 @@ def inspect(now, workflow, runs, pulls, release, tag, adapter):
         match = re.search(r"^PKG_VERSION:=(\d+\.\d+\.\d+)$", adapter, re.M)
         if not match or "v" + match[1] != tag:
             yield "OpenWrt package version differs after a full update interval"
+
+
+def consumer_ready(adapter, tag, source, tree):
+    fields = dict(re.findall(r"^PKG_(VERSION|RELEASE|SOURCE_COMMIT):=(.+)$", adapter, re.M))
+    version, revision = fields.get("VERSION"), fields.get("RELEASE", "")
+    return (version == tag.removeprefix("v") and fields.get("SOURCE_COMMIT") == source
+            and bool(re.fullmatch("[1-9][0-9]*", revision))
+            and any(item["name"] == f"protun-openwrt-{version}-r{revision}.apk"
+                    and item["type"] == "file" and item["size"] > 0 for item in tree))
 
 
 def main():
@@ -46,13 +55,27 @@ def main():
     tag = adopted_release()["tag"]
     releases = read("releases?per_page=100")
     release = next((r for r in releases if r["tag_name"] == tag), None)
+    consumer = "repos/riKirsti/openwrt-tools"
+    head = json.loads(subprocess.check_output(["gh", "api", f"{consumer}/commits/main"]))["sha"]
     adapter = subprocess.check_output([
-        "gh", "api", "repos/riKirsti/openwrt-tools/contents/package/protun-openwrt/Makefile",
+        "gh", "api", f"{consumer}/contents/package/protun-openwrt/Makefile?ref={head}",
         "-H", "Accept: application/vnd.github.raw+json"], text=True)
     errors = list(inspect(dt.datetime.now(dt.timezone.utc), read(workflow), runs,
                           (pr for page in pulls for pr in page), release, tag, adapter))
+    if release and not errors:
+        source = read("git/ref/tags/" + tag)["object"]["sha"]
+        tree = json.loads(subprocess.check_output(["gh", "api", f"{consumer}/contents/build?ref={head}"]))
+        complete = consumer_ready(adapter, tag, source, tree)
+        print("COMPLETE" if complete else "DOWNSTREAM_PENDING")
+        if not complete and dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(
+                release["published_at"]) > dt.timedelta(days=9):
+            errors.append("Published package identity or APK missing after the update interval")
     catalog = model_policy.catalog()
-    for model in (model_policy.ALTERNATE, model_policy.WRITER, model_policy.REVIEWER, model_policy.FINAL):
+    try:
+        model_policy.writer_for(0, catalog)
+    except ValueError:
+        errors.append("No qualified writer available")
+    for model in (model_policy.REVIEWER, model_policy.FINAL):
         try:
             model_policy.validate(model, catalog)
         except (KeyError, TypeError, ValueError):

@@ -31,7 +31,7 @@ class Maintenance(unittest.TestCase):
                              [f"- cron: {cron}"])
 
     def test_upstream_measurements_use_the_qualified_linux_image(self):
-        workflow = (maintenance.ROOT / ".github/workflows/upstream.yml").read_text(encoding="utf-8")
+        workflow = (maintenance.ROOT / ".github/workflows/upstream-round.yml").read_text(encoding="utf-8")
         job = workflow.split("  performance:\n", 1)[1].split("  regression:\n", 1)[0]
         self.assertIn("runs-on: ubuntu-24.04", job)
         self.assertIn("bash scripts/setup-benchmark-sandbox.sh", job)
