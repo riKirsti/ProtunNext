@@ -798,7 +798,9 @@ def publish():
     namespaces = ({runner["platform"] for runner in RUNNERS} if
                   any("sha256" in proposal for proposal in report["stages"].values()) else set())
     if {result["platform"] for result in results} != namespaces or len(results) != len(namespaces):
-        raise ValueError("missing or duplicate validation results")
+        platforms = [result["platform"] for result in results]
+        raise ValueError(f"missing or duplicate validation results: expected {sorted(namespaces)}, "
+                         f"received {sorted(platforms)}")
     merge_retries(report, results)
     completed = cycle_complete(report, results)
     cycle = dt.date.fromisoformat(os.environ["MAINTENANCE_CYCLE"]).isoformat()

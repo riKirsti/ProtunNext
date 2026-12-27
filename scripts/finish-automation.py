@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 from urllib.error import HTTPError, URLError
@@ -186,6 +187,14 @@ def pr_verification():
     with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as file:
         trigger = json.load(file)["workflow_run"]
     head, branch = trigger["head_sha"], trigger["head_branch"]
+    if trigger["event"] == "push":
+        if (branch == "main" and re.fullmatch(SHA, head) and head == main_sha()
+                and unassigned_checks(trigger["id"], trigger)):
+            current = api(f"actions/runs/{trigger['id']}")
+            if (current["status"] == "completed" and current["run_attempt"] == 1
+                    and current["head_sha"] == head and head == main_sha()):
+                api(f"actions/runs/{trigger['id']}/rerun-failed-jobs", {}, "POST")
+        return
     source = trigger["head_repository"]
     if trigger["event"] != "pull_request" or not source or not re.fullmatch(SHA, head):
         return
@@ -301,9 +310,32 @@ def verify_release_coverage(sha, upstream):
         raise RuntimeError("merged release commit lacks complete upstream coverage")
 
 
+def round_baseline(base, prior, head):
+    """Replay the saved draft in an isolated index, without checking out PR files."""
+    ancestor = git("merge-base", base, prior)
+    if ancestor == base:
+        return prior
+    if git("show", "-s", "--format=%P", head) != f"{prior} {base}":
+        raise ValueError("Unexpected refreshed draft parents")
+    with tempfile.TemporaryDirectory() as folder:
+        env = dict(os.environ, GIT_INDEX_FILE=os.path.join(folder, "index"))
+
+        def index(*args, data=None):
+            return subprocess.check_output(["git", *args], env=env, input=data, timeout=60)
+
+        index("read-tree", base)
+        patch = index("diff", "--binary", ancestor, prior)
+        if patch:
+            index("apply", "--cached", "--whitespace=error-all", "-", data=patch)
+        return index("write-tree").decode().strip()
+
+
 def resume(update, base, head, *, ready=False):
     """Schedule bounded work only after this run published a new, current revision."""
+    if not re.fullmatch(SHA, head):
+        raise ValueError("Invalid continuation identity")
     if os.getenv("PUBLISHED_HEAD") != head or os.getenv("GITHUB_SHA") != base:
+        print("No current publication to resume.")
         return
     number = int(os.getenv("RESUME_ROUND") or 0)
     if not 0 <= number < 2 or os.getenv("GITHUB_RUN_ATTEMPT") != "1":
@@ -311,13 +343,12 @@ def resume(update, base, head, *, ready=False):
         return
     if not ready:
         prior = os.getenv("PRIOR_HEAD") or base
-        if not re.fullmatch(SHA, prior) or git("merge-base", base, prior) != base:
-            return
+        if not re.fullmatch(SHA, prior):
+            raise ValueError("Invalid prior draft identity")
+        prior = round_baseline(base, prior, head)
         if not upstream_coverage.advanced(update, prior, head):
             print("No newly evidenced implementation. Retaining the draft without dispatch.")
             return
-    if not re.fullmatch(SHA, head):
-        raise ValueError("Invalid continuation identity")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         print(f"resume={head}", file=out)
     return "IN_PROGRESS"

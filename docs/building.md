@@ -84,8 +84,8 @@ install a VPN. `-BuildDirectory` and `-OutputDirectory` select alternate paths.
 
 ## Android
 
-Android 16/17, minimum/NDK API 36, compile/target SDK 37; JDK 17, Gradle 9.3.1,
-AGP 9.1.1 with built-in Kotlin. CI uses NDK 30.0.16248370, platform `android-37.0`
+Android 16/17, minimum/NDK API 36, compile/target SDK 37; JDK 17, Gradle 9.6.0,
+AGP 9.5.0 with built-in Kotlin. CI uses NDK 30.0.16248370, platform `android-37.0`
 and build tools 36.0.0. Set `ANDROID_NDK_HOME` to your installed NDK:
 
 ```sh
