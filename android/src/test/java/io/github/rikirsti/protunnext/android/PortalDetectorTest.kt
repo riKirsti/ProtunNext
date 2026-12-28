@@ -40,4 +40,23 @@ class PortalDetectorTest {
         assertEquals("http://example.com/login", loginUrl(base, 302, "/login"))
         assertEquals("https://example.org/", loginUrl(base, 307, "https://example.org/"))
     }
+
+    @Test fun discardsDeferredResultsAfterMultipleNetworkChanges() {
+        val sent = mutableListOf<String>()
+        val delivered = mutableListOf<String>()
+        val queue = PortalDelivery({ sent.add(it) }, { delivered.add(it) })
+        queue.offer(queue.advance(), "initial")
+        val intermediate = queue.advance()
+        queue.offer(intermediate, "stale")
+        val current = queue.advance()
+        queue.offer(intermediate, "late")
+        queue.acknowledge("unexpected")
+        queue.acknowledge("initial")
+        assertEquals(listOf("initial"), sent)
+        queue.offer(current, "current")
+        queue.acknowledge("initial")
+        queue.acknowledge("current")
+        assertEquals(listOf("initial", "current"), sent)
+        assertEquals(listOf("current"), delivered)
+    }
 }

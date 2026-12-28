@@ -95,3 +95,28 @@ fn portal_url_reaches_host_callback_while_tunnel_is_offline() {
     assert!(!connection.report_captive_portal(LOGIN.into()));
     assert_eq!(urls.try_recv(), Err(mpsc::TryRecvError::Disconnected));
 }
+
+#[test]
+fn portal_registration_and_utf8_byte_limits() {
+    let connection = offline_connection();
+    let (configure, selection) = mpsc::channel();
+    let (detected, urls) = mpsc::channel();
+    let host = || {
+        Box::new(Detector {
+            configure: configure.clone(),
+            release: None,
+            detected: detected.clone(),
+        })
+    };
+    assert!(connection.configure_captive_portal(None, host()));
+    assert_eq!(selection.recv_timeout(WAIT).unwrap(), None);
+    assert!(!connection.configure_captive_portal(Some(CaptivePortalCanary::Apple), host()));
+    assert!(!connection.report_captive_portal(String::new()));
+    let limit = format!("{LOGIN}{}", "a".repeat(8192 - LOGIN.len() - 2));
+    assert!(!connection.report_captive_portal(format!("{limit}\u{20ac}")));
+    let accepted = format!("{limit}\u{e9}");
+    assert!(connection.report_captive_portal(accepted.clone()));
+    assert_eq!(urls.recv_timeout(WAIT).unwrap(), accepted);
+    connection.disconnect_and_wait();
+    assert!(!connection.configure_captive_portal(None, host()));
+}

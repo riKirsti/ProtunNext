@@ -189,3 +189,49 @@ captures and profiling output outside the source tree.
 The vendored snapshot is checksum-pinned by `UPSTREAM.json`. Only the three
 declared extension files differ from the registry archive. Keep the patch,
 licenses and notices together with the upstream files.
+
+## Offline upgrade tests
+
+Use Python 3.12 or newer, Git and a separately preserved 4.0.1 to 5.0.0
+archive. Keep the trusted SHA-256 of its index separately. Run from a
+trusted evaluator checkout outside the submitted tree.
+
+~~~sh
+python scripts/history_eval.py "$archive" --digest "$digest"
+python scripts/history_eval.py "$archive" --digest "$digest" --case clean --destination task
+python scripts/history_eval.py "$archive" --digest "$digest" --submission task/project
+python scripts/evaluation_metrics.py "$archive"
+cargo test --locked --all-features --test endpoint_behavior
+python scripts/evaluation_mutations.py
+~~~
+
+Choose a fresh directory per run. Use `clean` for the entire upgrade,
+`resume` for the first partial port and `handoff` for the second.
+Give the worker only the exported project and the two reference trees
+in an isolated environment without repository history, network access
+to solutions, release credentials or evaluation results. Ask it to
+independently implement all changed behavior and supply named tests.
+Keep the same starting tree, tools and limits when comparing workers.
+Return only the project sources, without build products or Git metadata.
+
+Submission checks report inventory gaps relative to the original base.
+They never execute submitted code. A complete inventory still requires
+independent behavior tests, platform builds, review and performance
+qualification. Compare first-pass completion and recovery separately.
+Record unsuccessful attempts alongside successful ones. Compare cost
+and duration only for equally qualified results.
+
+The reference report checks the archived trees, changed paths, named
+platform results, endpoint vectors and package identity. Paired metrics
+describe the archived benchmark only. The mutation check needs the
+release commit locally and cached Cargo dependencies. It runs the tests
+on a temporary release export and requires each injected fault to fail
+its designated test while the other test passes.
+
+For timing analysis supply one directory per run ID with a completed
+`run.json` containing all job attempts. Each job includes its attempt,
+assignment flag, step count, revision, timestamps, name and conclusion.
+Optional `usage.json` rows contain job ID, stage and pairs of estimate
+source and decimal USD amount. Keep missing estimates empty. Queue and
+execution totals sum job intervals, which can overlap. A successful
+workflow alone does not establish that an upgrade finished.
