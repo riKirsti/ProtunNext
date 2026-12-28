@@ -20,6 +20,10 @@ class ConnectionManager internal constructor(private val context: Context) {
     private val mutableEvents = MutableSharedFlow<Event>(extraBufferCapacity = 128,
         onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val events: SharedFlow<Event> = mutableEvents.asSharedFlow()
+    private val portals = MutableSharedFlow<String>(extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val captivePortals: SharedFlow<String> = portals.asSharedFlow()
+    internal fun detected(url: String) { portals.tryEmit(url) }
     val connectionStats: Flow<Event.ConnectionStats> = events.filterIsInstance()
     val localAgentStats: Flow<Event.LocalAgentStats> = events.filterIsInstance()
     private val mutableFailures = MutableSharedFlow<AndroidFailure>(extraBufferCapacity = 16,
@@ -56,7 +60,11 @@ class ConnectionManager internal constructor(private val context: Context) {
         }
     }
     fun prepare(): Intent? = VpnService.prepare(context)
-    fun connect(config: AndroidConnectionConfig, invalidate: InvalidateRequest? = null) = main.post {
+    fun connect(config: AndroidConnectionConfig, invalidate: InvalidateRequest? = null) =
+        connect(config, invalidate, null)
+
+    fun connect(config: AndroidConnectionConfig, invalidate: InvalidateRequest?,
+                canary: CaptivePortalCanary?) = main.post {
         if (prepare() != null) {
             failure(FailureKind.PermissionMissing)
             return@post
@@ -71,7 +79,7 @@ class ConnectionManager internal constructor(private val context: Context) {
                     return@post
                 }
             }
-            dispatch { it.connect(config, invalidate) }
+            dispatch { it.connect(config, invalidate, canary) }
         } catch (_: RuntimeException) {
             pending.clear()
             unbind()

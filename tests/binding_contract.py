@@ -57,4 +57,4 @@ def check_contract(api):
     }.items():
         for method in methods:
             assert callable(getattr(getattr(api, name), method)), f"{name}.{method}"
-    print("Generated v4.0.1 connection, record and callback contracts passed")
+    print("Generated v5.0.0 connection, record and callback contracts passed")

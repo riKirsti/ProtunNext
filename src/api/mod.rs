@@ -5,6 +5,7 @@ pub mod account;
 pub(crate) mod account_material;
 #[cfg(feature = "local-agent")]
 pub(crate) mod account_os;
+mod agent_connection_info;
 #[cfg(feature = "local-agent")]
 pub mod agent_state;
 pub mod cache;
@@ -31,7 +32,9 @@ pub mod test_utils;
 pub mod types;
 pub mod connection {
     #[cfg(any(unix, windows))]
-    pub use super::supervisor::{Connection, LocalServiceDns};
+    pub use super::supervisor::{
+        CaptivePortalCanary, CaptivePortalHost, Connection, LocalServiceDns,
+    };
     pub use super::types::*;
 }
 #[cfg(unix)]
@@ -45,12 +48,15 @@ pub mod state {
     };
 }
 pub mod events {
+    #[cfg(any(unix, windows))]
+    pub use super::supervisor::CaptivePortalHost;
     pub use super::types::{
         ApiEndpoint, CaptureStopReason, ErrorEvent, Event, LocalAgentSettingType,
         PvpnClientLocalServiceKind,
     };
 }
 pub mod local_agent {
+    pub use super::agent_connection_info::UserIspEndpoint;
     pub use super::types::{
         AgentConnectionInfo, Coordinates, LocalAgentSettings, NetshieldLevel, Restriction,
         WaitJail, WaitJailReason,

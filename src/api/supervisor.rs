@@ -10,9 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(feature = "local-agent")]
 mod account;
 mod notifications;
-pub(crate) mod services;
-pub use services::LocalServiceDns;
 mod peers;
+pub(crate) mod services;
 use crate::{
     Result,
     config::{PrivateKey, WireguardConfig},
@@ -22,6 +21,7 @@ use crate::{
 };
 use notifications::Notifications;
 use peers::{Candidate, PeerPlan};
+pub use services::{CaptivePortalCanary, CaptivePortalHost, LocalServiceDns};
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex, mpsc},
@@ -30,11 +30,12 @@ use std::{
 };
 use zeroize::Zeroizing;
 
-pub(crate) enum Command {
+enum Command {
     Update(ConfigUpdate),
     Connectivity(ConnectivityEvent),
     Disconnect,
     Service(services::Request),
+    CaptivePortal(services::PortalCommand),
     Capture(PcapFileInfo),
     StopCapture,
     Stats,
@@ -275,6 +276,7 @@ struct Supervisor {
     protector: Option<Arc<dyn SocketProtector>>,
     cache: Arc<dyn PersistentCache>,
     notifications: Notifications,
+    captive_portal_host: Option<Box<dyn CaptivePortalHost>>,
     worker: Option<Worker>,
     peers: PeerPlan,
     active: Option<Candidate>,
@@ -306,6 +308,7 @@ impl Supervisor {
             protector,
             cache,
             notifications,
+            captive_portal_host: None,
             worker: None,
             peers: PeerPlan::new(Instant::now()),
             active: None,
@@ -729,6 +732,7 @@ impl Supervisor {
                 self.account.request_stats();
             }
             Command::Service(request) => request.deliver(|event| self.notifications.event(event)),
+            Command::CaptivePortal(portal) => portal.deliver(&mut self.captive_portal_host),
             Command::Disconnect => {}
         }
         Ok(())

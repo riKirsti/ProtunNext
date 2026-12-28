@@ -16,6 +16,8 @@ class ProtunVpnService : VpnService() {
     private lateinit var connectivity: ConnectivityManager
     private var current: Connection? = null // control-thread only
     private var config: AndroidConnectionConfig? = null
+    private var selection: CaptivePortalCanary? = null
+    private var detector: PortalDetector? = null
     private val generation = AtomicLong()
     @Volatile private var destroyed = false
     @Volatile private var underlying: Network? = null
@@ -94,6 +96,7 @@ class ProtunVpnService : VpnService() {
         return START_STICKY
     }
     private fun chooseNetwork() {
+        refreshDetector()
         val usable = candidates.filterValues {
             it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
                 it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
@@ -110,6 +113,14 @@ class ProtunVpnService : VpnService() {
             else -> null
         }
         if (change != null) current?.onConnectivityChange(change)
+    }
+    private fun refreshDetector() {
+        detector?.select(frameworkBest?.takeIf { network ->
+            val caps = candidates[network] ?: return@takeIf false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        })
     }
     internal fun native(action: Connection.() -> Unit) = submit { current?.action() }
     private fun submit(action: () -> Unit) {
@@ -137,8 +148,8 @@ class ProtunVpnService : VpnService() {
             .setUnderlyingNetworks(underlying?.let { arrayOf(it) } ?: emptyArray())
         return establishInterface(builder, network)
     }
-    internal fun connect(next: AndroidConnectionConfig, invalidate: InvalidateRequest?) = submit {
-        if (canUpdate(config, next, invalidate)) {
+    internal fun connect(next: AndroidConnectionConfig, invalidate: InvalidateRequest?, canary: CaptivePortalCanary?) = submit {
+        if (selection == canary && canUpdate(config, next, invalidate)) {
             val tun = if (config!!.network != next.network) establish(next.network).use { it.detachFd() } else null
             val mode = next.tunnel.connectionMode as ConnectionMode.LocalAgent
             current!!.update(ConfigUpdate(next.tunnel.peers, mode.settings, tun?.let { TunStreamInfo.TunFd(it) }))
@@ -172,6 +183,15 @@ class ProtunVpnService : VpnService() {
                     override fun protectSocket(socketFd: Int): Boolean = protectDescriptor(socketFd)
                 }, cache)
         }
+        selection = canary
+        if (canary != null) {
+            val session = checkNotNull(current)
+            val probe = PortalDetector({ action -> submit { if (epoch == generation.get()) action() } },
+                session::reportCaptivePortal, core.connectionManager::detected)
+            detector = probe
+            check(session.configureCaptivePortal(canary, probe))
+            refreshDetector()
+        }
         if (next.tunnel.connectionMode is ConnectionMode.LocalAgent)
             core.renewals?.started(next.userId, checkNotNull(current))
         config = next
@@ -185,6 +205,9 @@ class ProtunVpnService : VpnService() {
         if (config?.userId == userId) current?.invalidateCertificate()
     }
     private fun clearNative() {
+        detector?.close()
+        detector = null
+        selection = null
         val old = current
         current = null
         config = null

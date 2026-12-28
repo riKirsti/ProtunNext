@@ -148,6 +148,9 @@ impl Account {
 }
 
 #[cfg(test)]
+mod endpoint_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
