@@ -48,14 +48,14 @@ jobs:
       - run: cargo fmt --package protun-next --check
       - shell: bash
         run: |
-          cargo test --locked --all-targets --all-features 2>&1 | tee "$RUNNER_TEMP/cargo.log"
+          cargo test --color never --locked --all-targets --all-features 2>&1 | tee "$RUNNER_TEMP/cargo.log"
         env:
           # Keep the capture lifecycle deadline independent of hosted disk fsync latency.
           PROTUNNEXT_CAPTURE_TEST_TMPDIR: ${{ runner.os == 'Linux' && '/dev/shm' || '' }}
-      - if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/upstream/')
+      - if: (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/upstream/')) || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'upstream/'))
         run: python scripts/adoption_results.py ${{ matrix.os }} "${{ runner.temp }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/upstream/')
+        if: (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/upstream/')) || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'upstream/'))
         with:
           name: passed-${{ matrix.os }}
           path: ${{ runner.temp }}/${{ matrix.os }}.json
@@ -121,7 +121,7 @@ jobs:
           name: windows-development-package
           path: target/windows-package/
   adoption-evidence:
-    if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/upstream/')
+    if: (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/upstream/')) || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'upstream/'))
     needs: [host, android-native]
     runs-on: ubuntu-latest
     permissions:
@@ -176,10 +176,10 @@ jobs:
           gradle -p android --no-daemon testDebugUnitTest assembleRelease
           python3 scripts/verify-android-package.py
           bash -n scripts/build-android.sh
-      - if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/upstream/')
+      - if: (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/upstream/')) || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'upstream/'))
         run: python3 scripts/adoption_results.py android "$RUNNER_TEMP"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/upstream/')
+        if: (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/upstream/')) || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'upstream/'))
         with:
           name: passed-android
           path: ${{ runner.temp }}/android.json

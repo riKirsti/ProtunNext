@@ -23,8 +23,8 @@ def inspect(now, workflow, runs, pulls, release, tag, adapter):
         yield "Latest scheduled upstream monitor run did not succeed"
     for pr in pulls:
         if (pr["head"]["ref"].startswith("upstream/") and pr["user"]["login"] == "github-actions[bot]"
-                and age(pr["updated_at"]) > dt.timedelta(days=14)):
-            yield f"Upstream draft #{int(pr['number'])} has not changed for two weeks"
+                and age(pr.get("created_at", pr["updated_at"])) > dt.timedelta(days=14)):
+            yield f"Upstream draft #{int(pr['number'])} has not completed within two weeks"
     if not release or release["draft"] or release["prerelease"] or release["tag_name"] != tag:
         yield "Adopted revision has no matching stable source release"
     elif age(release["published_at"]) > dt.timedelta(days=9):

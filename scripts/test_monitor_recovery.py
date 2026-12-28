@@ -139,7 +139,7 @@ class Recovery(unittest.TestCase):
         args[1]["state"] = "disabled"
         run.update(created_at=old, conclusion="failure")
         args[3].append(dict(number=1, head={"ref": "upstream/test"},
-                            user={"login": "github-actions[bot]"}, updated_at=old))
+                            user={"login": "github-actions[bot]"}, created_at=old, updated_at=now.isoformat()))
         args[4] = None
         self.assertEqual(len(list(health.inspect(*args))), 5)
         args[4] = release

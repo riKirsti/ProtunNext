@@ -283,6 +283,17 @@ Primary source excerpts:
                 print(f"{stage} proposal finished in {time.monotonic() - start:.1f}s "
                       f"({result.get('status', 'interrupted')})", flush=True)
     (out / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    proposal_runner(report)
+
+
+def restore():
+    report = json.loads((data_dir("maintenance-proposals") / "report.json").read_text(encoding="utf-8"))
+    if report["commit"] != hosted.git("rev-parse", "HEAD").decode().strip():
+        raise ValueError("Cannot reuse proposals on a different baseline")
+    proposal_runner(report)
+
+
+def proposal_runner(report):
     performance = report["stages"]["performance"]
     hypothesis = performance.get("hypothesis")
     target = hypothesis["platform"] if hypothesis and supported_hypothesis(hypothesis) else "linux-x64"
@@ -942,5 +953,5 @@ def verify_drafts():
 
 
 if __name__ == "__main__":
-    {"plan": plan, "propose": propose, "preflight": preflight, "qualify": qualify,
+    {"plan": plan, "propose": propose, "restore": restore, "preflight": preflight, "qualify": qualify,
      "publish": publish, "retry-plan": retry_plan, "verify-drafts": verify_drafts}[sys.argv[1]]()
